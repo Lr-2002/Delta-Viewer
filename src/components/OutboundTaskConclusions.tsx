@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from "react";
+import {Film} from "lucide-react";
 import {t, tr} from "../lib/i18n";
 import {listOutboundBatches, outboundError, type OutboundBatch, type OutboundDecisionValue, type OutboundProtocol, type OutboundRecording} from "../lib/outbound-review";
 
@@ -67,7 +68,7 @@ export function useOutboundBatchDetails(batches: OutboundBatch[], active: boolea
     for (const batch of batches) {
       if (requests.size >= 3) break;
       const key = batchKey(batch);
-      if (batch.recordings.length || details[batch.id]?.key === key || requests.has(batch.id)) continue;
+      if (!batch.total || batch.recordings.length || details[batch.id]?.key === key || requests.has(batch.id)) continue;
       requests.add(batch.id);
       void listOutboundBatches(batch.id, protocol).then(result => {
         const detail = result.batches.find(item => item.id === batch.id);
@@ -90,25 +91,32 @@ export function useOutboundBatchDetails(batches: OutboundBatch[], active: boolea
   return {details, retry};
 }
 
-export function OutboundBatchConclusions({batch, filter, reason, details, retry}: {
-  batch: OutboundBatch; filter: Exclude<ConclusionFilter, "">; reason: string; details?: BatchDetails; retry: () => void;
+export function OutboundBatchConclusions({batch, filter, reason, details, retry, onOpen}: {
+  batch: OutboundBatch; filter: ConclusionFilter; reason: string; details?: BatchDetails;
+  retry: () => void; onOpen?: (recordingId: string) => void;
 }) {
   const result = currentDetails(batch, details);
   if (!batch.recordings.length && result?.error) return <div className="outbound-conclusion-status">
     <p role="alert">{t("录制明细读取失败。{0}", [tr(result.error)])}</p>
     <button className="button button-secondary" type="button" onClick={retry}>{t("重试读取明细")}</button>
   </div>;
-  if (!batch.recordings.length && !result) return <p className="outbound-conclusion-status" role="status">{t("正在读取录制明细…")}</p>;
+  if (batch.total && !batch.recordings.length && !result) return <p className="outbound-conclusion-status" role="status">{t("正在读取录制明细…")}</p>;
   const reviewedElsewhere = new Set(batch.reviewedElsewhere);
   const recordings = (batch.recordings.length ? batch.recordings : result?.recordings ?? []).filter(item =>
-    filter === "pending" ? !item.decision && !reviewedElsewhere.has(item.id)
-      : matchesReason(item, filter, reason));
-  if (!recordings.length) return <p className="outbound-conclusion-status">{t("本批次没有符合筛选条件的录制")}</p>;
-  return <ul className="outbound-conclusion-recordings" aria-label={t("符合筛选条件的录制")}>
-    {recordings.map(item => <li key={item.id}>
-      <strong>{item.name || item.id}</strong>
-      <span className={filter}>{t(conclusions[filter])}</span>
-      {(filter === "invalid" || filter === "anomalous") && <p>{t("原因：{0}", [tr(savedReason(item) || t("未填写原因"))])}</p>}
-    </li>)}
+    !filter || (filter === "pending" ? !item.decision && !reviewedElsewhere.has(item.id)
+      : matchesReason(item, filter, reason)));
+  if (!recordings.length) return <p className="outbound-conclusion-status">{t(batch.total ? "本批次没有符合筛选条件的录制" : "本批次暂无可审核录制")}</p>;
+  return <ul className="outbound-conclusion-recordings" aria-label={t(filter ? "符合筛选条件的录制" : "录制列表")}>
+    {recordings.map(item => {
+      const name = item.name || item.id;
+      const status = item.decision?.value ?? (reviewedElsewhere.has(item.id) ? null : "pending");
+      return <li key={item.id}>
+        {onOpen ? <button type="button" className="outbound-directory-recording" onClick={() => onOpen(item.id)}
+          aria-label={t("打开录制 {0}", [name])}><Film size={15} aria-hidden="true"/><span>{name}</span></button>
+          : <span className="outbound-directory-recording"><Film size={15} aria-hidden="true"/><span>{name}</span></span>}
+        <span className={`outbound-recording-status ${status ?? ""}`}>{t(status ? conclusions[status] : "已在其他批次审核")}</span>
+        {(status === "invalid" || status === "anomalous") && <p>{t("原因：{0}", [tr(savedReason(item) || t("未填写原因"))])}</p>}
+      </li>;
+    })}
   </ul>;
 }

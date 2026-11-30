@@ -47,7 +47,11 @@ test('outbound review relay binds Manager identity and payload to one platform r
       assert.ok(!claims.some(row => row.nonce === claim.nonce));
       claims.push(claim);
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ batches: [], actor: claim.sub }));
+      const input = JSON.parse(bytes);
+      const batch = { id: 'claimed', claim: 'bridge-admin' };
+      response.end(JSON.stringify(input.action === 'claim'
+        ? { batch: { id: 'claim-result', claim: claim.sub } }
+        : { batches: [batch, { id: 'legacy', claim: 'unknown-user' }, { id: 'available', claim: null }], actor: claim.sub }));
     });
     await new Promise(resolve => upstream.listen(0, resolve));
     center = await createUserCenter({ ...config, outboundReview: { origin: `https://localhost:${upstream.address().port}`,
@@ -59,13 +63,21 @@ test('outbound review relay binds Manager identity and payload to one platform r
     const alice = (await request('/api/v1/auth/register', { username: 'bridge-alice', displayName: '审核员', password: 'isolated-password' })).body.token;
     const route = '/api/v1/outbound-review/proxy';
     assert.equal((await request(route, { action: 'list' })).status, 401);
-    assert.equal((await request(route, { action: 'list' }, alice)).body.actor, 'bridge-alice');
+    const list = await request(route, { action: 'list', summary: true }, alice);
+    assert.equal(list.body.actor, 'bridge-alice');
+    assert.deepEqual(list.body.batches, [
+      { id: 'claimed', claim: 'bridge-admin', claimDisplayName: '管理员' },
+      { id: 'legacy', claim: 'unknown-user' },
+      { id: 'available', claim: null },
+    ]);
     assert.equal((await request(route, { action: 'list' }, admin)).body.actor, 'bridge-admin');
     assert.equal(claims[0].role, 'reviewer');
     assert.equal(claims[1].role, 'admin');
+    assert.deepEqual((await request(route, { action: 'claim', datasetId: 'claim-result', version: 0 }, alice)).body.batch,
+      { id: 'claim-result', claim: 'bridge-alice', claimDisplayName: '审核员' });
     assert.equal((await request('/api/v1/auth/logout', {}, alice)).status, 204);
     assert.equal((await request(route, { action: 'list' }, alice)).status, 401);
-    assert.equal(claims.length, 2);
+    assert.equal(claims.length, 3);
   } finally {
     await center?.stop();
     if (upstream) await new Promise(resolve => upstream.close(resolve));

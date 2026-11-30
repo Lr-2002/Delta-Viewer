@@ -8,7 +8,7 @@ export interface OutboundRecording { id: string; name: string; videos: OutboundV
 export interface OutboundBatch {
   reasonOptions?: string[];
   anomalousReasonOptions?: string[];
-  id: string; name: string; version: number; claim: string | null; total: number; reviewed: number;
+  id: string; name: string; version: number; claim: string | null; claimDisplayName?: string; total: number; reviewed: number;
   valid: number; invalid: number; anomalous?: number; decisionValues?: OutboundDecisionValue[]; rate: number | null; recordings: OutboundRecording[];
   reviewedElsewhere?: string[];
   customerId?: string | null;
@@ -20,7 +20,7 @@ export interface OutboundBatch {
   recoverableExclusionCount?: number;
   recoverableExclusions?: Pick<OutboundRecording, "id" | "name">[];
 }
-export type OutboundReviewSelection = OutboundBatch & {pendingOnly?: boolean};
+export type OutboundReviewSelection = OutboundBatch & {pendingOnly?: boolean; initialRecordingId?: string};
 export type OutboundProgress = {total: number; reviewed: number; valid: number; invalid: number; anomalous: number};
 export type OutboundUploadDateProgress = OutboundProgress & {uploadDate: string | null; companyId: string | null};
 export type OutboundCompany = {id: string; name: string};

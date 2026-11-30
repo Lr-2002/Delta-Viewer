@@ -108,7 +108,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
           if(window.fixtureListFails)throw Error('OUTBOUND_USER_CENTER_TIMEOUT');
           const batches=[structuredClone(window.fixtureBatch), ...(window.fixtureExtraBatches ? [1,2,3].map(i=>({...structuredClone(window.fixtureBatch),id:'other-'+i,name:'其他批次 '+i,customerId:i===1?'sjz':'star',uploadDate:i===1?'2026-11-22':i===2?'2026-11-23':null,
             ...(i===2 ? {claim:'reviewer2',reviewed:2,valid:1,invalid:0,anomalous:1,rate:.5,recordings:window.fixtureBatch.recordings.map((row,index)=>({...row,decision:{value:index?'anomalous':'valid',reason:index?'部分画面遮挡':undefined}}))}
-              : i===3 ? {claim:'reviewer2',reviewedElsewhere:[window.fixtureBatch.recordings[0].id]} : {})})) : [])]
+              : i===3 ? {claim:'reviewer2',claimDisplayName:'审核员二',reviewedElsewhere:[window.fixtureBatch.recordings[0].id]} : {})})) : [])]
             .filter(batch=>!input.datasetId||input.datasetId===batch.id);
           if (window.fixtureInvalidBatch && (!input.datasetId || input.datasetId==='invalid-batch')) batches.push({
             ...structuredClone(window.fixtureBatch),id:'invalid-batch',name:'无效样本批次',customerId:'sjz',claim:'reviewer2',
@@ -193,7 +193,27 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__outbound`);
     assert.equal(await page.locator('video').count(),0,'task center never embeds review players');
     assert.equal(await page.getByRole('button',{name:'有效数据',exact:true}).count(),0);
-    await page.getByRole('button',{name:'领取并打开'}).first().waitFor();
+    const directory=page.locator('.outbound-task-list');
+    const companyFolders=directory.locator('.outbound-directory-company button');
+    const dateFolders=directory.locator('.outbound-directory-date button');
+    async function expandFolders() {
+      for(const level of [companyFolders,dateFolders]){
+        const closed=level.and(page.locator('[aria-expanded=false]'));
+        while(await closed.count())await closed.first().click();
+      }
+    }
+    await companyFolders.first().waitFor();
+    assert.equal(await dateFolders.count(),0,'the overview starts at company level');
+    assert.equal(await page.evaluate(()=>window.fixtureCalls.some(call=>call.datasetId)),false);
+    await expandFolders();
+    const firstBatch=directory.getByRole('button',{name:'星炬 11.8 幼儿园',exact:true});
+    await firstBatch.click();
+    const recordingRows=directory.getByRole('list',{name:'录制列表',exact:true});
+    await recordingRows.getByText('录制 002',{exact:true}).waitFor();
+    assert.equal(await recordingRows.getByRole('listitem').count(),2);
+    assert.deepEqual(await page.evaluate(()=>window.fixtureCalls.filter(call=>call.action==='list'&&call.datasetId).map(call=>call.datasetId)),['star-batch']);
+    await firstBatch.click();
+    assert.equal(await recordingRows.count(),0);
     const filter=page.getByRole('button',{name:'未审核',exact:true});
     const conclusion=page.getByRole('combobox',{name:'审核结论',exact:true});
     const total=page.getByRole('progressbar',{name:'审核进度',exact:true});
@@ -233,6 +253,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     assert.equal(await datedTasks.count(),1);
     assert.equal(await total.getAttribute('aria-valuetext'),'2 / 2');
     await start.fill('2026-11-22');
+    await expandFolders();
     assert.equal(await datedTasks.count(),3,'the date range includes both endpoints');
     assert.equal(await total.getAttribute('aria-valuetext'),'2 / 6');
     await company.selectOption('star');
@@ -252,6 +273,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     assert.equal(await datedTasks.count(),0);
     await uploadDate.selectOption('all');
     await company.selectOption('');
+    await expandFolders();
     assert.equal(await total.getAttribute('aria-valuetext'),'2 / 8');
     assert.equal(await datedTasks.count(),4,'full view retains unknown dates');
     await page.evaluate(()=>{window.fixtureLegacyDates=true;window.dispatchEvent(new Event('focus'));});
@@ -302,7 +324,8 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await other.getByRole('listitem').getByText('录制 002',{exact:true}).waitFor();
     assert.equal(await other.getByRole('listitem').count(),1);
     assert.equal(await page.evaluate(()=>window.fixtureCalls.some(call=>call.action==='video-url')),false);
-    assert.equal(await other.getByRole('button',{name:'审核员处理中'}).isDisabled(),true);
+    await other.getByText('由 审核员二@reviewer2 领取',{exact:true}).waitFor();
+    assert.equal(await other.getByRole('button',{name:/^(领取并打开|打开审核|打开录制)/}).count(),0);
     for(const viewport of [{width:1440,height:920},{width:960,height:680},{width:390,height:844}]){
       await page.setViewportSize(viewport);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -310,6 +333,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     }
     await page.setViewportSize({width:1280,height:800});
     await conclusion.selectOption('');
+    await expandFolders();
     await page.getByText('其他批次 2',{exact:true}).waitFor();
     await page.evaluate(()=>{window.fixtureHoldList=true;window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('focus'));});
     await page.waitForFunction(()=>typeof window.fixtureReleaseList==='function');
@@ -955,7 +979,8 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByText('已排除损坏录制。',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:/录制 001/}).count(),0);
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__outbound`);
-    await page.getByRole('button',{name:'领取并打开'}).first().waitFor();
+    await companyFolders.first().waitFor();
+    await expandFolders();
     await page.evaluate(()=>{window.fixtureHoldClaim=false;window.fixtureUncertainAction='claim';window.fixtureMediaAllowed=true;window.fixtureSlowSegment=null;});
     await page.getByRole('button',{name:'领取并打开'}).first().click();
     await page.getByRole('region',{name:'外发审核工作区',exact:true}).waitFor();
@@ -972,7 +997,8 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByRole('button',{name:'录制 002 待审',exact:true}).and(page.locator('[aria-pressed=true]')).waitFor();
     assert.equal(await page.evaluate(()=>window.fixtureCalls.filter(x=>x.action==='decide').length),1,'read reconciliation never resubmits a conclusion');
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__outbound`);
-    await page.getByRole('button',{name:'领取并打开'}).first().waitFor();
+    await companyFolders.first().waitFor();
+    await expandFolders();
     await page.evaluate(()=>{window.fixtureHoldClaim=false;window.fixtureUncertainAction='claim';window.fixtureListFails=true;window.fixtureMediaAllowed=true;window.fixtureSlowSegment=null;});
     await page.getByRole('button',{name:'领取并打开'}).first().click();
     await page.getByRole('button',{name:'核对结果',exact:true}).waitFor();
@@ -1021,10 +1047,13 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await tasks.getByRole('button',{name:'打开审核',exact:true}).waitFor();
     assert.equal(await tasks.getByRole('button',{name:'打开审核',exact:true}).count(),1);
     assert.equal(await workspace.locator('video').evaluateAll(videos=>videos.every(video=>video.paused)),true);
-    await tasks.getByRole('button',{name:'打开审核',exact:true}).click();await workspace.waitFor();
+    await tasks.getByRole('button',{name:'星炬 11.8 幼儿园',exact:true}).click();
+    await tasks.getByRole('button',{name:'打开录制 录制 002',exact:true}).click();await workspace.waitFor();
+    await workspace.getByRole('button',{name:/^录制 002 /}).and(workspace.locator('[aria-pressed=true]')).waitFor();
     assert.equal(await tasks.count(),0);
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__outbound`);
     await page.evaluate(()=>{window.fixtureExtraBatches=false;window.fixtureHoldClaim=false;window.fixtureSlowSegment=null;window.fixtureMediaAllowed=true;});
+    await companyFolders.first().waitFor();await expandFolders();
     await page.getByRole('button',{name:'领取并打开',exact:true}).first().click();
     await page.waitForFunction(()=>!document.querySelector('.outbound-anomalous-button')?.disabled);
     await page.getByRole('button',{name:'异常数据',exact:true}).click();
@@ -1103,6 +1132,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByText('批次读取失败，将自动重试，也可点击刷新。',{exact:true}).waitFor();
     assert.equal(await page.getByText('暂无可审核批次',{exact:true}).count(),0,'failed fetch cannot be presented as an empty queue');
     await page.evaluate(()=>window.fixtureListFails=false);await page.getByRole('button',{name:'刷新外发批次',exact:true}).click();
+    await companyFolders.first().waitFor();await expandFolders();
     await page.locator('.outbound-task-list article').first().waitFor();const countBeforeFailure=await page.locator('.outbound-task-list article').count();
     await page.evaluate(()=>window.fixtureListFails=true);await page.getByRole('button',{name:'刷新外发批次',exact:true}).click();
     await page.getByRole('alert').waitFor();assert.equal(await page.locator('.outbound-task-list article').count(),countBeforeFailure,'transient failures preserve the last successful list');
@@ -1178,7 +1208,10 @@ test('independent batches remain interactive; latest navigation and session prot
     await row('b').getByRole('button',{name:'领取并打开'}).click();
     await page.waitForFunction(()=>Boolean(window.resolvers.b));
     await page.evaluate(()=>{window.switchReviewer();});
-    await row('a').getByRole('button',{name:'审核员处理中'}).waitFor();
+    await row('a').filter({
+      has:page.getByText('由 @reviewer1 领取',{exact:true}),
+      hasNot:page.getByRole('button',{name:/^(领取并打开|打开审核)$/}),
+    }).waitFor();
     await page.evaluate(()=>{window.holds.b=false;window.resolvers.b();});
     await page.waitForFunction(()=>window.rows.find(row=>row.id==='b').claim==='reviewer1');
     assert.deepEqual(await page.evaluate(()=>window.openedIds),['c','c'],'account switch invalidates in-flight open authority');

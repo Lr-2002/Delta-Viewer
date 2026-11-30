@@ -1,3 +1,4 @@
+import { ChartNoAxesColumn, ChevronDown } from "lucide-react";
 import { localeTag, t } from "../lib/i18n";
 import type { OutboundProgress } from "../lib/outbound-review";
 
@@ -22,7 +23,7 @@ export function OutboundUploadDateProgressTable({days, onSelect}: {
   onSelect: (date: string) => void;
 }) {
   return <details className="outbound-upload-date-progress">
-    <summary>{t("每日质量对比")}</summary>
+    <summary><ChartNoAxesColumn size={14} aria-hidden="true"/>{t("每日质量对比")}<ChevronDown size={13} aria-hidden="true"/></summary>
     {days.length > 0 ? <div className="outbound-upload-date-table" tabIndex={0} role="region" aria-label={t("每日质量对比")}>
       <table>
         <thead><tr>

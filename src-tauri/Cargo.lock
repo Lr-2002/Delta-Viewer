@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "dohc-viewer"
-version = "1.19.4"
+version = "1.19.7"
 dependencies = [
  "arrow-array",
  "base64 0.22.1",

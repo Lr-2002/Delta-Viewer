@@ -62,7 +62,7 @@ import { PreviewSettings } from "./components/PreviewSettings";
 import { ProgressStrip } from "./components/ProgressStrip";
 import { TaskCenter } from "./components/TaskCenter";
 import { OutboundReviewTasks } from "./components/OutboundReviewTasks";
-import type { OutboundBatch } from "./lib/outbound-review";
+import type { OutboundReviewSelection } from "./lib/outbound-review";
 import { SkeletonViewer } from "./components/SkeletonViewer";
 import { SourceWritebackClient } from "./components/SourceWritebackClient";
 import { useClientUpdateReminder } from "./components/ClientPresence";
@@ -456,7 +456,7 @@ function App() {
   const [managementMode, setManagementMode] = useState(false);
   const [managerSection, setManagerSection] = useState<ManagerSection>("home");
   const [managerNavigationRevision,setManagerNavigationRevision]=useState(0);
-  const [outboundBatch,setOutboundBatch]=useState<OutboundBatch|null>(null);
+  const [outboundBatch,setOutboundBatch]=useState<OutboundReviewSelection|null>(null);
   const [managerAdminHome, setManagerAdminHome] = useState(false);
   const [managerNavigationBusy, setManagerNavigationBusy] = useState(false);
   const managerNavigationLock = useRef(false);
@@ -2186,7 +2186,7 @@ function App() {
     setManagerAdminHome(false);
     setManagementMode(true);
   }
-  async function openOutboundReview(batch:OutboundBatch,isCurrent:()=>boolean=()=>true) {
+  async function openOutboundReview(batch:OutboundReviewSelection,isCurrent:()=>boolean=()=>true) {
     if(!isCurrent())return;
     if(busy||reviewUnsaved.current)throw new Error("请先完成当前操作和草稿保存。");
     await flushMachineReviewSaves(data?.summary.root);

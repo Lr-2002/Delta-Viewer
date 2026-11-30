@@ -1044,8 +1044,8 @@ export async function createUserCenter(inputConfiguration, dataRoot, logger = co
     return mutation;
   }
 
-  async function authorize(request, requireAdmin = false) {
-    const state = await readState(dataRoot);
+  async function authorize(request, requireAdmin = false, state) {
+    state ??= await readState(dataRoot);
     const session = sessions.authenticate(bearerToken(request), state.users);
     if (!session || (requireAdmin && !canManage(session.user))) return null;
     return { ...session, user: publicUser(session.user) };
@@ -1254,9 +1254,18 @@ export async function createUserCenter(inputConfiguration, dataRoot, logger = co
         response.once('close', disconnected);
         try {
           const result = await outboundReview.request(latest.user, input, { signal: controller.signal });
-          const final = await authorize(request);
+          const state = await readState(dataRoot);
+          const final = await authorize(request, false, state);
           if (!final || final.user.canManage !== latest.user.canManage || final.user.displayName !== latest.user.displayName)
             return sendJson(response, 409, { error: "OUTBOUND_ACCOUNT_CHANGED" });
+          const batches = Array.isArray(result.batches) ? result.batches : result.batch ? [result.batch] : [];
+          if (batches.some(batch => batch?.claim)) {
+            const names = new Map(state.users.map(user => [user.username, user.displayName]));
+            for (const batch of batches) {
+              const name = names.get(batch?.claim);
+              if (name) batch.claimDisplayName = name;
+            }
+          }
           return sendJson(response, 200, result);
         } catch (error) {
           return sendJson(response, error.status ?? 502, { error: /^[A-Z0-9_]+$/.test(error.message) ? error.message : "OUTBOUND_NETWORK_UNAVAILABLE" });
