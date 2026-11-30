@@ -76,6 +76,7 @@ if (!browserExecutable && requireBrowser) {
         importEpisode: 0,
         validateEpisode: 0,
         revealedPaths: [],
+        openedPaths: [],
       };
       let callbackId = 1;
       let recordId = 1;
@@ -189,6 +190,10 @@ if (!browserExecutable && requireBrowser) {
             calls.revealedPaths.push(...args.paths);
             return null;
           }
+          if (command === "open_export_output") {
+            calls.openedPaths.push(args.path);
+            return null;
+          }
           switch (command) {
             case "d1_availability":
               return {
@@ -293,7 +298,8 @@ if (!browserExecutable && requireBrowser) {
             case "export_episode":
               calls.exportEpisode += 1;
               return {
-                outputPath: "/destination/episode.mcap",
+                format: args.request.format,
+                outputPath: args.request.format === "hdf5" ? "/destination/episode.h5" : "/destination/episode.mcap",
                 totalFiles: 1,
                 totalBytes: 42,
                 elapsedMs: 1,
@@ -370,15 +376,13 @@ if (!browserExecutable && requireBrowser) {
       await page.getByRole("button",{name:"检查",exact:true}).click();
       await page.getByText("尚未检查，点击“运行数据检查”查看完整结果。",{exact:true}).waitFor();
       assert.equal(await page.locator(".check-table-row").filter({hasText:"未检查"}).count(),6);
-      await page.getByRole("button",{name:"运行数据检查",exact:true}).click();
-      await page.waitForFunction(()=>window.__dialogRecoveryMock.calls.validateEpisode===1);
-      await page.getByRole("button",{name:"重新检查",exact:true}).waitFor();
-
-
       await page.locator(".view-tabs button").nth(2).click();
       await page.evaluate(() => window.__dialogRecoveryMock.failNext("plugin:dialog|message", "CONFIRM_DIALOG_FAILURE"));
-      await page.locator(".export-button").click();
+      await page.locator(".format-option").filter({hasText:"HDF5"}).click();
+      await page.getByRole("button",{name:"检查数据后导出",exact:true}).click();
       await expectFailure(page, "CONFIRM_DIALOG_FAILURE", 1, "export_episode");
+      assert.equal(await page.evaluate(()=>window.__dialogRecoveryMock.calls.validateEpisode),1);
+      await page.getByRole("button",{name:"选择目录并导出",exact:true}).waitFor();
 
       await page.evaluate(() => window.__dialogRecoveryMock.failNext("plugin:dialog|open", "EXPORT_DIRECTORY_DIALOG_FAILURE"));
       await page.locator(".export-button").click();
@@ -393,7 +397,11 @@ if (!browserExecutable && requireBrowser) {
       await page.locator(".export-button").click();
       await page.waitForFunction(() => window.__dialogRecoveryMock.calls.exportEpisode === 1);
       await page.locator(".export-result").waitFor();
-      assert.match(await page.locator(".export-result").innerText(), /episode\.mcap/);
+      assert.match(await page.locator(".export-result").innerText(), /HDF5 导出完成[\s\S]*episode\.h5/);
+      assert.equal(await page.evaluate(()=>window.__dialogRecoveryMock.calls.exportValidationReport),0);
+      await page.getByRole("button",{name:"打开导出文件",exact:true}).click();
+      await page.getByRole("button",{name:"查看所在文件夹",exact:true}).click();
+      assert.deepEqual(await page.evaluate(()=>window.__dialogRecoveryMock.calls.openedPaths),["/destination/episode.h5"]);
       assert.equal(await page.locator(".alert-error").count(), 0);
       assert.equal(await page.evaluate(() => window.__dialogRecoveryMock.records.length), 3);
 
@@ -427,10 +435,15 @@ if (!browserExecutable && requireBrowser) {
       assert.match(await failureLog.innerText(), /task-002\.json/);
       await failureLog.getByRole("button", { name: "打开日志所在位置" }).click();
       await page.getByRole("button", { name: "打开文件所在位置" }).click();
-      await page.waitForFunction(() => window.__dialogRecoveryMock.calls.revealedPaths.length === 2);
+      await page.getByRole("button", { name: "打开导出文件", exact: true }).click();
+      await page.waitForFunction(() => window.__dialogRecoveryMock.calls.revealedPaths.length === 3);
       assert.deepEqual(await page.evaluate(() => window.__dialogRecoveryMock.calls.revealedPaths), [
+        "/destination/episode.h5",
         "/app-data/reports/operation-errors/task-002.json",
         "/destination/task-001.mcap",
+      ]);
+      assert.deepEqual(await page.evaluate(() => window.__dialogRecoveryMock.calls.openedPaths),[
+        "/destination/episode.h5", "/destination/task-001.mcap",
       ]);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
       assert.equal(await page.evaluate(() => window.__dialogRecoveryMock.calls.exportAnnotatedEpisodes), 1);

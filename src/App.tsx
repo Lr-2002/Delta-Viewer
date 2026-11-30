@@ -102,6 +102,7 @@ import {
   prepareLocalPlayback,
   logoutLocalAccount,
   openCaptureWorkbench,
+  openOutput,
   recordOperationError,
   recordAnnotationAudit,
   onTaskProgress,
@@ -1652,34 +1653,35 @@ function App() {
 
   async function runExport() {
     if (!data || operationScopeRef.current.current()) return;
+    const root = data.summary.root;
     const range: ExportRange = { startFrame: clipStartFrame, endFrame: clipEndFrame };
-    const rangeStatus = statusForRange(report, range);
-    if (rangeStatus === "error") return;
-    let acknowledgeWarnings = false;
-    let destinationParent: string | null = null;
-    try {
-      if (rangeStatus === "warning") {
-        const warningCount = report?.issues.filter((issue) => issueInRange(issue, range) && issue.severity === "warning").length ?? 0;
-        acknowledgeWarnings = await confirmAction(
-          `当前裁剪片段包含 ${warningCount} 条数据警告。导出不会修复这些问题，是否继续？`,
-          "确认带警告导出",
-        );
-        if (!acknowledgeWarnings) return;
-      }
-      destinationParent = await chooseDirectory(`选择 ${exportFormatLabel(exportFormat)} 导出目录`);
-    } catch (reason) {
-      await reportFailure("export_episode", reason, data.summary.root);
-      return;
-    }
-    if (!destinationParent) return;
     const owner = beginOperation();
     if (!owner) return;
     resetOperationFeedback(owner);
     setExportResult(null);
-    auditActivity("export_started");
+    let operation = "validate_episode";
     try {
+      const checked = report ?? await checkCurrentRecording(root, owner);
+      const rangeStatus = statusForRange(checked, range);
+      if (rangeStatus === "error") return;
+      operation = "export_episode";
+      setProgress(null);
+      let acknowledgeWarnings = false;
+      if (rangeStatus === "warning") {
+        const warningCount = checked.issues.filter((issue) => issueInRange(issue, range) && issue.severity === "warning").length;
+        acknowledgeWarnings = await confirmAction(
+          `当前裁剪片段包含 ${warningCount} 条数据警告。导出不会修复这些问题，是否继续？`,
+          "确认带警告导出",
+        );
+        ensureOperationActive(owner);
+        if (!acknowledgeWarnings) return;
+      }
+      const destinationParent = await chooseDirectory(`选择 ${exportFormatLabel(exportFormat)} 导出目录`);
+      ensureOperationActive(owner);
+      if (!destinationParent) return;
+      auditActivity("export_started");
       const result = await exportEpisode(
-        data.summary.root,
+        root,
         destinationParent,
         exportFormat,
         acknowledgeWarnings,
@@ -1691,7 +1693,7 @@ function App() {
       auditActivity("export_finished");
       setNotice(`已导出 ${exportFormatLabel(exportFormat)}（帧 ${range.startFrame}–${range.endFrame}）：${shortPath(result.outputPath, 72)}`);
     } catch (reason) {
-      await reportFailure("export_episode", reason, data.summary.root, owner);
+      await reportFailure(operation, reason, root, owner);
     } finally {
       finishOperation(owner);
     }
@@ -1840,6 +1842,17 @@ function App() {
     ].slice(0, 200));
   }
 
+  async function checkCurrentRecording(root: string, owner: OperationToken) {
+    const validated = await validateEpisode(root, owner.id);
+    ensureOperationActive(owner);
+    setReport(validated.report);
+    updateScannedEpisode(validated.summary);
+    setData(previous => previous?.summary.root === root ? {...previous, summary: validated.summary} : previous);
+    if (validated.report.status === "warning") auditActivity("validation_warning");
+    if (validated.report.status === "error") auditActivity("validation_error");
+    return validated.report;
+  }
+
   async function runDataCheck() {
     if (!data || operationScopeRef.current.current()) return;
     const root = data.summary.root;
@@ -1847,13 +1860,7 @@ function App() {
     if (!owner) return;
     resetOperationFeedback(owner);
     try {
-      const validated = await validateEpisode(root, owner.id);
-      ensureOperationActive(owner);
-      setReport(validated.report);
-      updateScannedEpisode(validated.summary);
-      setData(previous => previous?.summary.root === root ? {...previous, summary: validated.summary} : previous);
-      if (validated.report.status === "warning") auditActivity("validation_warning");
-      if (validated.report.status === "error") auditActivity("validation_error");
+      await checkCurrentRecording(root, owner);
     } catch (reason) {
       await reportFailure("validate_episode", reason, root, owner);
     } finally { finishOperation(owner); }
@@ -1899,6 +1906,14 @@ function App() {
       await revealOutput(path);
     } catch (reason) {
       await reportFailure("reveal_output", reason, path);
+    }
+  }
+
+  async function openExport(path: string) {
+    try {
+      await openOutput(path);
+    } catch (reason) {
+      await reportFailure("open_output", reason, path);
     }
   }
 
@@ -2531,6 +2546,7 @@ function App() {
                     setBatchExportResult(null);
                   }}
                   onExport={() => void runBatchExport()}
+                  onOpen={(path) => void openExport(path)}
                   onReveal={(path) => void revealExport(path)}
                 />
               ) : !data ? null : view === "proofread" || view === "review" ? (
@@ -2697,7 +2713,6 @@ function App() {
                   rangeStateCount={clipStateCount}
                   rangeDurationMs={clipDurationMs}
                   validationReady={report !== null}
-                  onCheck={() => { changeView("checks"); void runDataCheck(); }}
                   selectedFormat={exportFormat}
                   result={exportResult}
                   busy={busy}
@@ -2706,6 +2721,7 @@ function App() {
                     setExportResult(null);
                   }}
                   onExport={() => void runExport()}
+                  onOpen={(path) => void openExport(path)}
                   onReveal={(path) => void revealExport(path)}
                 />
               )}
@@ -3021,6 +3037,7 @@ function operationLabel(operation: string): string {
     list_annotated_episodes: "读取本地标注",
     export_validation_report: "导出报告",
     reveal_output: "打开导出位置",
+    open_output: "打开导出结果",
     logout: "退出登录",
   };
   return labels[operation] ?? operation;

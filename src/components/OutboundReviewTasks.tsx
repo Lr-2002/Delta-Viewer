@@ -5,12 +5,13 @@ import type {UserIdentity} from "../types";
 import {cacheOutboundVideos,pauseOutboundCache,outboundCacheStatus,type OutboundCacheStatus,changeOutboundBatch,fetchOutboundVideo,releaseOutboundVideos,outboundMediaFailure,listOutboundBatches,OUTBOUND_INVALID_REASONS,OUTBOUND_ANOMALOUS_REASONS,outboundError,outboundResultUncertain,resumeOutboundTrim,outboundTrimStatus,outboundVideoParts,outboundTimeline,fetchOutboundMetadata,saveOutboundReasonOption,type OutboundBatch,type OutboundRecording,type OutboundProtocol} from "../lib/outbound-review";
 import {OutboundVideoLoader} from "../lib/outbound-video-loader";
 import {OutboundPlayback} from "../lib/outbound-playback";
-import {fetchOutboundFrameStep,isOutboundDamageReason,type OutboundCompany,type OutboundProgress,type OutboundReviewSelection,type OutboundReviewValue} from "../lib/outbound-review";
+import {fetchOutboundFrameStep,isOutboundDamageReason,type OutboundCompany,type OutboundProgress,type OutboundReviewSelection,type OutboundReviewValue,type OutboundUploadDateProgress} from "../lib/outbound-review";
 import {useShortcuts} from "../lib/use-shortcuts";
 import {matchShortcut,shortcutBlocked} from "../lib/shortcuts";
 import {OutboundReasonDialog} from "./OutboundReasonDialog";
 import {OutboundClipEditor, updateClipRanges, type ClipRange, type OutboundClipSpan} from "./OutboundClipEditor";
 import {OutboundBatchConclusions, OutboundConclusionFilter, batchConclusionCount, batchMatchesReason, outboundConclusionReasons, useOutboundBatchDetails, type ConclusionFilter} from "./OutboundTaskConclusions";
+import {addOutboundProgress, emptyOutboundProgress, outboundValidRate, OutboundUploadDateProgressTable} from "./OutboundUploadDateProgress";
 import "./outbound-review.css";
 
 interface Props {reasonPreferenceOwner?:string;currentUser:UserIdentity;workspaceBusy?:boolean;view?:"tasks"|"workspace";initialBatch?:OutboundReviewSelection;onOpenReview?:(batch:OutboundReviewSelection,isCurrent?:()=>boolean)=>Promise<void>;onReturnToTasks?:()=>void;suspended?:boolean}
@@ -20,6 +21,18 @@ type TimelineState={recordingId:string;source?:OutboundRecording["videos"];durat
 type TicketResult={url:string;duration?:number;requestedAt?:number};
 type VideoState={recordingId:string;part:number;urls:Record<number,string>;ready:number[];failed:Record<number,string>;bank?:string};
 type PreparedPlayback={part:number;position:number;key:string;bank:string;urls:Record<number,string>};
+type UploadDateRange={enabled:boolean;startDate:string;endDate:string};
+const defaultUploadDateRange:UploadDateRange={enabled:false,startDate:"",endDate:""};
+
+function readUploadDateRange(key:string):UploadDateRange {
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(key)??"null");
+    const date=/^(?:\d{4}-\d{2}-\d{2})?$/;
+    if(typeof saved?.enabled==="boolean"&&typeof saved.startDate==="string"&&typeof saved.endDate==="string"&&
+      date.test(saved.startDate)&&date.test(saved.endDate))return saved;
+  }catch{/* Use the default when browser storage is unavailable. */}
+  return defaultUploadDateRange;
+}
 
 function isComplete(batch: OutboundBatch) {
   return batch.total > 0 && batch.reviewed === batch.total;
@@ -47,7 +60,7 @@ function TrimSaveStatus() {
 function QueueProgress({progress}: {progress:OutboundProgress}) {
   const {total,reviewed,valid,invalid,anomalous}=progress;
   const counts=[["valid",t("有效"),valid],["invalid",t("无效"),invalid],["anomalous",t("异常"),anomalous],["pending",t("未审核"),total-reviewed]] as const;
-  const rate=reviewed ? (valid/reviewed).toLocaleString(localeTag(),{style:"percent",maximumFractionDigits:1}) : "—";
+  const rate=outboundValidRate(progress);
   return <div className="outbound-queue-progress">
     <div className="outbound-queue-counts"><strong>{t("审核进度")} {reviewed} / {total}</strong><span>{t("已审有效率")} {rate}</span></div>
     <div className="outbound-queue-bar" role="progressbar" aria-label={t("审核进度")} aria-valuemax={total||1} aria-valuenow={reviewed} aria-valuetext={`${reviewed} / ${total}`}>
@@ -128,6 +141,10 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const [progress,setProgress]=useState<OutboundProgress>();
   const [companies,setCompanies]=useState<OutboundCompany[]>([]);
   const [companyProgress,setCompanyProgress]=useState<Record<string,OutboundProgress>>({});
+  const [uploadDateProgress,setUploadDateProgress]=useState<OutboundUploadDateProgress[]>();
+  const dateRangePreference=`d1.outbound-upload-date-range:${currentUser.username}`;
+  const [dateRange,setDateRange]=useState(()=>readUploadDateRange(dateRangePreference));
+  const {enabled:dateRangeEnabled,startDate,endDate}=dateRange;
   const companyPreference=`d1.outbound-company:${currentUser.username}`;
   const [companyId,setCompanyId]=useState(()=>{
     try{return sessionStorage.getItem(companyPreference)??"";}catch{return "";}
@@ -135,6 +152,11 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const [pendingOnly,setPendingOnly]=useState(Boolean(initialBatch?.pendingOnly));
   const [conclusionFilter,setConclusionFilter]=useState<ConclusionFilter>("");
   const [reasonFilter,setReasonFilter]=useState("");
+  function changeDateRange(next:UploadDateRange){
+    setDateRange(next);
+    setReasonFilter("");
+    try{sessionStorage.setItem(dateRangePreference,JSON.stringify(next));}catch{/* The current filter still applies. */}
+  }
   const [anomalousReasonOptions,setAnomalousReasonOptions]=useState<string[]>(initialBatch?.anomalousReasonOptions??[]);
   const [reasonOptions,setReasonOptions]=useState<string[]>(initialBatch?.reasonOptions??[]);
   const [batchId,setBatchId]=useState(initialBatch?.id??"");
@@ -383,6 +405,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
         setProgress(value.progress);
         setCompanies((value.companies??[]).filter(company=>company.name));
         setCompanyProgress(value.companyProgress??{});
+        setUploadDateProgress(value.uploadDateProgress);
       }
       setReasonOptions(value.reasonOptions??[]);
       setAnomalousReasonOptions(value.anomalousReasonOptions??[]);
@@ -1005,22 +1028,45 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const recordingList=batch?<RecordingList recordings={visibleRecordings} selectedId={recording?.id??""} disabled={busy||clipBusy||workspaceBusy} onSelect={setRecordingId}/>:null;
   const selectedCompany=companies.some(company=>company.id===companyId)?companyId:"";
   const filteredBatches=useMemo(()=>selectedCompany?batches.filter(item=>item.customerId===selectedCompany):batches,[batches,selectedCompany]);
-  const conclusionBatches=useMemo(()=>conclusionFilter?filteredBatches.filter(item=>batchConclusionCount(item,conclusionFilter)>0):filteredBatches,[filteredBatches,conclusionFilter]);
+  const showDateRange=uploadDateProgress!==undefined&&dateRangeEnabled;
+  const hasDateBounds=showDateRange&&Boolean(startDate||endDate);
+  const invalidDateRange=showDateRange&&Boolean(startDate&&endDate&&startDate>endDate);
+  const matchesUploadDate=useCallback((date: string | null | undefined)=>!hasDateBounds||
+    Boolean(date&&(!startDate||date>=startDate)&&(!endDate||date<=endDate)),[hasDateBounds,startDate,endDate]);
+  const datedBatches=useMemo(()=>hasDateBounds?filteredBatches.filter(item=>matchesUploadDate(item.uploadDate)):filteredBatches,
+    [filteredBatches,hasDateBounds,matchesUploadDate]);
+  const dailyProgress=useMemo(()=>{
+    const days=new Map<string | null, OutboundProgress>();
+    for(const row of uploadDateProgress??[]){
+      if((selectedCompany&&row.companyId!==selectedCompany)||!matchesUploadDate(row.uploadDate))continue;
+      days.set(row.uploadDate,addOutboundProgress(days.get(row.uploadDate)??emptyOutboundProgress,row));
+    }
+    return [...days].sort(([a],[b])=>(b??"").localeCompare(a??""));
+  },[uploadDateProgress,selectedCompany,matchesUploadDate]);
+  const dateTotals=useMemo(()=>dailyProgress.reduce((sum,[,counts])=>addOutboundProgress(sum,counts),emptyOutboundProgress),[dailyProgress]);
+  const conclusionBatches=useMemo(()=>conclusionFilter?datedBatches.filter(item=>batchConclusionCount(item,conclusionFilter)>0):datedBatches,[datedBatches,conclusionFilter]);
   const {details,retry}=useOutboundBatchDetails(conclusionBatches,view==="tasks"&&Boolean(conclusionFilter),protocol);
   const reasonCategory=conclusionFilter==="invalid"||conclusionFilter==="anomalous"?conclusionFilter:null;
   const reasonStats=useMemo(()=>reasonCategory?outboundConclusionReasons(conclusionBatches,details,reasonCategory):null,[conclusionBatches,details,reasonCategory]);
   const visibleBatches=reasonCategory&&reasonFilter
     ? conclusionBatches.filter(item=>batchMatchesReason(item,details[item.id],reasonCategory,reasonFilter))
     : conclusionBatches;
-  const visibleProgress=selectedCompany?companyProgress[selectedCompany]??{total:0,reviewed:0,valid:0,invalid:0,anomalous:0}:progress;
+  const visibleProgress=hasDateBounds?dateTotals:selectedCompany?companyProgress[selectedCompany]??emptyOutboundProgress:progress;
   if(view==="tasks")return <section className="outbound-review" aria-label={t("外发审核任务")}>
     <div className="outbound-toolbar"><strong>{t("外发审核")}</strong><span>{lastUpdated ? t("自动同步 · {0}", [tr(new Date(lastUpdated).toLocaleTimeString(localeTag(),{hour12:false}))]) : t("按交付批次领取任务")}</span><button className="button button-secondary" type="button" aria-label={t("刷新外发批次")} disabled={loading||Object.keys(pendingTasks).length>0||workspaceBusy} onClick={()=>void load()}><RefreshCw size={16}/></button></div>
     <div className="outbound-queue-overview">
-      {visibleProgress ? <QueueProgress progress={visibleProgress}/> : <span className="outbound-progress-status">{lastUpdated||error ? t("总进度暂不可用") : t("正在读取交付批次…")}</span>}
+      {invalidDateRange ? <span className="outbound-progress-status" role="alert">{t("起始日期不能晚于结束日期。")}</span> : visibleProgress ? <QueueProgress progress={visibleProgress}/> : <span className="outbound-progress-status">{lastUpdated||error ? t("总进度暂不可用") : t("正在读取交付批次…")}</span>}
       {companies.length>0&&<label className="outbound-company-filter">{t("供应商")}<select value={selectedCompany} onChange={event=>{
         const id=event.target.value;setCompanyId(id);setReasonFilter("");openIntent.current++;
         try{sessionStorage.setItem(companyPreference,id);}catch{/* The current filter still applies. */}
       }}><option value="">{t("全部公司")}</option>{companies.map(company=><option key={company.id} value={company.id}>{company.name}</option>)}</select></label>}
+      <label className="outbound-company-filter">{t("上传日期")}
+        <select value={uploadDateProgress===undefined?"all":dateRangeEnabled?"range":"all"}
+          disabled={uploadDateProgress===undefined} onChange={event=>changeDateRange({...dateRange,enabled:event.target.value==="range"})}>
+          <option value="all">{t("全部日期")}</option>
+          <option value="range">{t("自选日期范围")}</option>
+        </select>
+      </label>
       <OutboundConclusionFilter value={conclusionFilter} onChange={value=>{setConclusionFilter(value);setReasonFilter("");}}/>
       {reasonStats && <label className="outbound-company-filter outbound-reason-filter">
         {t("原因")}
@@ -1032,10 +1078,17 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
           </option>)}
         </select>
       </label>}
+      {uploadDateProgress===undefined&&Boolean(lastUpdated)&&<span className="outbound-upload-date-unavailable" role="status">{t("交付平台暂未提供上传日期")}</span>}
+      {showDateRange&&<div className="outbound-upload-date-range">
+        <label className="outbound-company-filter">{t("起始日期")}<input type="date" value={startDate} aria-invalid={invalidDateRange} onChange={event=>changeDateRange({...dateRange,startDate:event.target.value})}/></label>
+        <label className="outbound-company-filter">{t("结束日期")}<input type="date" value={endDate} aria-invalid={invalidDateRange} onChange={event=>changeDateRange({...dateRange,endDate:event.target.value})}/></label>
+      </div>}
+      {uploadDateProgress!==undefined&&!invalidDateRange&&<OutboundUploadDateProgressTable days={dailyProgress}
+        onSelect={date=>changeDateRange({startDate:date,endDate:date,enabled:true})}/>}
     </div>
     {tr(error&&<div className="outbound-error" role="alert">{tr(error)}</div>)}
     {tr(notice&&<div className="outbound-notice" role="status">{tr(notice)}</div>)}
-    {loading&&!batches.length ? <div className="outbound-empty">{t("正在读取交付批次…")}</div> : !filteredBatches.length ? <div className="outbound-empty">{error&&!batches.length ? t("批次读取失败，将自动重试，也可点击刷新。") : t("暂无可审核批次")}</div> :
+    {invalidDateRange ? null : loading&&!batches.length ? <div className="outbound-empty">{t("正在读取交付批次…")}</div> : !filteredBatches.length ? <div className="outbound-empty">{error&&!batches.length ? t("批次读取失败，将自动重试，也可点击刷新。") : t("暂无可审核批次")}</div> :
       !visibleBatches.length ? <div className="outbound-empty">{t("没有符合筛选条件的录制")}</div> :
       <div className="outbound-task-list">{visibleBatches.map(item => {
         const pending = pendingTasks[item.id];
@@ -1046,6 +1099,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
           <div className="outbound-task-summary">
             <div className="outbound-task-title"><strong>{item.name}</strong>{complete && <BatchComplete />}</div>
             {!selectedCompany&&item.customerId&&<small>{companies.find(company=>company.id===item.customerId)?.name}</small>}
+            {uploadDateProgress!==undefined&&<small className="outbound-task-upload-date">{item.uploadDate ? t("上传于 {0}",[item.uploadDate]) : t("上传日期未知")}</small>}
             <p>{t("已审") + " "}{item.reviewed}/{item.total}{" " + t("· 有效") + " "}{item.valid}{" " + t("· 无效") + " "}{item.invalid}{" · " + t("异常") + " "}{item.anomalous??0}{item.rate===null ? "" : t(" · 合格率 {0}%", [Math.round(item.rate*100)])}</p>
             <small>{item.claim ? t("由 {0} 领取", [item.claim]) : t("未领取")}</small>
             {feedback && <p className={feedback.error ? "outbound-task-error" : "outbound-task-feedback"} role={feedback.error ? "alert" : "status"}>{tr(feedback.message)}</p>}

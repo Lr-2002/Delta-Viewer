@@ -12,6 +12,7 @@ export interface OutboundBatch {
   valid: number; invalid: number; anomalous?: number; decisionValues?: OutboundDecisionValue[]; rate: number | null; recordings: OutboundRecording[];
   reviewedElsewhere?: string[];
   customerId?: string | null;
+  uploadDate?: string | null;
   supportsDamageExclusion?: boolean;
   supportsSegmentExclusion?: boolean;
   supportsSourceTrim?: boolean;
@@ -21,6 +22,7 @@ export interface OutboundBatch {
 }
 export type OutboundReviewSelection = OutboundBatch & {pendingOnly?: boolean};
 export type OutboundProgress = {total: number; reviewed: number; valid: number; invalid: number; anomalous: number};
+export type OutboundUploadDateProgress = OutboundProgress & {uploadDate: string | null; companyId: string | null};
 export type OutboundCompany = {id: string; name: string};
 export const OUTBOUND_INVALID_REASONS = ["无实际意义动作", "测试数据", "设备没有正确佩戴", "数据缺失"] as const;
 
@@ -90,7 +92,7 @@ export type OutboundTrimStatus = {status:"working"|"saved"|"interrupted"|"unknow
 export const saveOutboundTrim = (input:OutboundTrimRequest) => outboundCall<OutboundTrimStatus>({action:"trim",...input});
 export const resumeOutboundTrim = (input:OutboundTrimTarget) => outboundCall<OutboundTrimStatus>({action:"trim-resume",...input});
 export const outboundTrimStatus = (input:OutboundTrimTarget) => outboundCall<OutboundTrimStatus>({action:"trim-status",...input});
-type BatchList = { batches: OutboundBatch[]; reasonOptions: string[]; anomalousReasonOptions?:string[]; progress?:OutboundProgress; companies?:OutboundCompany[]; companyProgress?:Record<string,OutboundProgress> };
+type BatchList = { batches: OutboundBatch[]; reasonOptions: string[]; anomalousReasonOptions?:string[]; progress?:OutboundProgress; companies?:OutboundCompany[]; companyProgress?:Record<string,OutboundProgress>; uploadDateProgress?:OutboundUploadDateProgress[] };
 export type OutboundProtocol = {legacyList?:boolean;legacyMutation?:boolean};
 export async function listOutboundBatches(datasetId?: string, protocol?:OutboundProtocol): Promise<BatchList> {
   const legacy=async()=>{const result=await outboundCall<BatchList>({action:"list"});return datasetId?{...result,batches:result.batches.filter(batch=>batch.id===datasetId)}:result;};

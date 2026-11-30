@@ -208,6 +208,7 @@ mod tests {
             ],
         };
         let mut context = ExportContext {
+            stream_mp4: false,
             source: &source,
             media_root: &source,
             destination_parent: &root,

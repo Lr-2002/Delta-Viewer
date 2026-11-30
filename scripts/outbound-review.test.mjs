@@ -77,7 +77,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
       window.fixtureReasonOptions = [];
       window.fixtureReasonHistory = {invalid:[],anomalous:[]};
       window.fixtureAnomalousReasonOptions = [];
-      window.fixtureBatch = { id: 'star-batch', name: '星炬 11.8 幼儿园', customerId:'star', version: 0, claim: null, total: 2,
+      window.fixtureBatch = { id: 'star-batch', name: '星炬 11.8 幼儿园', customerId:'star', uploadDate:'2026-11-22', version: 0, claim: null, total: 2,
         reviewed: 0, valid: 0, invalid: 0, anomalous:0, decisionValues:['valid','invalid','anomalous'], rate: null, recordings: [7, 7].map((cameraCount, index) => ({
           id: `upload_fixture_00${index + 1}`, name: `录制 00${index + 1}`, decision: null,
           videos: Array.from({ length: cameraCount }, (_, segment) => ({ segment, label: `${["cam0","cam1","cam2","t265_left","t265_right","extension_left","extension_right"][segment]??"cam"+segment}/video.mp4`, size: 1024, sha256: null })),
@@ -106,7 +106,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
           try {
           if(window.fixtureHoldList)await new Promise(resolve=>window.fixtureReleaseList=resolve);
           if(window.fixtureListFails)throw Error('OUTBOUND_USER_CENTER_TIMEOUT');
-          const batches=[structuredClone(window.fixtureBatch), ...(window.fixtureExtraBatches ? [1,2,3].map(i=>({...structuredClone(window.fixtureBatch),id:'other-'+i,name:'其他批次 '+i,customerId:i===1?'sjz':'star',
+          const batches=[structuredClone(window.fixtureBatch), ...(window.fixtureExtraBatches ? [1,2,3].map(i=>({...structuredClone(window.fixtureBatch),id:'other-'+i,name:'其他批次 '+i,customerId:i===1?'sjz':'star',uploadDate:i===1?'2026-11-22':i===2?'2026-11-23':null,
             ...(i===2 ? {claim:'reviewer2',reviewed:2,valid:1,invalid:0,anomalous:1,rate:.5,recordings:window.fixtureBatch.recordings.map((row,index)=>({...row,decision:{value:index?'anomalous':'valid',reason:index?'部分画面遮挡':undefined}}))}
               : i===3 ? {claim:'reviewer2',reviewedElsewhere:[window.fixtureBatch.recordings[0].id]} : {})})) : [])]
             .filter(batch=>!input.datasetId||input.datasetId===batch.id);
@@ -128,7 +128,8 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
           const companyProgress=Object.fromEntries(companies.map(({id})=>[id,batches.filter(batch=>batch.customerId===id).reduce((sum,b)=>
             ({total:sum.total+b.total,reviewed:sum.reviewed+b.reviewed,valid:sum.valid+b.valid,invalid:sum.invalid+b.invalid,anomalous:sum.anomalous+b.anomalous}),
             {total:0,reviewed:0,valid:0,invalid:0,anomalous:0})]));
-          return {batches,progress,companies,companyProgress,reasonOptions:[...window.fixtureReasonOptions],anomalousReasonOptions:[...window.fixtureAnomalousReasonOptions]};
+          const uploadDateProgress=batches.map(({uploadDate,customerId,total,reviewed,valid,invalid,anomalous})=>({uploadDate,companyId:customerId,total,reviewed,valid,invalid,anomalous}));
+          return {batches,progress,companies,companyProgress,...(window.fixtureLegacyDates?{}:{uploadDateProgress}),reasonOptions:[...window.fixtureReasonOptions],anomalousReasonOptions:[...window.fixtureAnomalousReasonOptions]};
           }finally{window.fixtureListActive--;}
         }
         if (input.action === 'claim' && window.fixtureHoldClaim) await new Promise(resolve=>window.fixtureReleaseClaim=resolve);
@@ -209,6 +210,57 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     assert.equal(await total.getAttribute('aria-valuetext'),'2 / 6');
     await company.selectOption('');
     assert.equal(await page.getByText('已审有效率 50%',{exact:true}).count(),1);
+    const uploadDate=page.getByRole('combobox',{name:'上传日期',exact:true});
+    const datedTasks=page.locator('.outbound-task-list article');
+    await page.getByText('每日质量对比',{exact:true}).click();
+    const comparison=page.getByRole('region',{name:'每日质量对比'});
+    assert.deepEqual(await comparison.getByRole('row').nth(1).getByRole('cell').allTextContents(),['2','2','1','0','1','0','50%']);
+    assert.deepEqual(await comparison.getByRole('row').nth(2).getByRole('cell').allTextContents(),['4','0','0','0','0','4','—']);
+    assert.equal(await comparison.getByRole('rowheader',{name:'上传日期未知'}).count(),1);
+    for(const [width,height] of [[1440,920],[960,680],[390,844]]){
+      await page.setViewportSize({width,height});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'date comparison fits the viewport');
+      if(process.env.D1_OUTBOUND_DATE_SCREENSHOTS){
+        await page.screenshot({path:path.join(process.env.D1_OUTBOUND_DATE_SCREENSHOTS,`outbound-dates-${width}.png`)});
+      }
+    }
+    await page.setViewportSize({width:1280,height:800});
+    await comparison.getByRole('button',{name:'2026-11-23',exact:true}).click();
+    const start=page.getByLabel('起始日期',{exact:true});
+    const end=page.getByLabel('结束日期',{exact:true});
+    assert.equal(await start.inputValue(),'2026-11-23');
+    assert.equal(await end.inputValue(),'2026-11-23');
+    assert.equal(await datedTasks.count(),1);
+    assert.equal(await total.getAttribute('aria-valuetext'),'2 / 2');
+    await start.fill('2026-11-22');
+    assert.equal(await datedTasks.count(),3,'the date range includes both endpoints');
+    assert.equal(await total.getAttribute('aria-valuetext'),'2 / 6');
+    await company.selectOption('star');
+    assert.equal(await datedTasks.count(),2);
+    assert.equal(await total.getAttribute('aria-valuetext'),'2 / 4');
+    await page.reload();
+    await start.waitFor();
+    assert.equal(await start.inputValue(),'2026-11-22');
+    assert.equal(await end.inputValue(),'2026-11-23');
+    assert.equal(await total.getAttribute('aria-valuetext'),'2 / 4');
+    await conclusion.selectOption('anomalous');
+    await datedTasks.getByText('原因：部分画面遮挡',{exact:true}).waitFor();
+    assert.equal(await datedTasks.count(),1);
+    await conclusion.selectOption('');
+    await end.fill('2026-11-21');
+    await page.getByRole('alert').getByText('起始日期不能晚于结束日期。',{exact:true}).waitFor();
+    assert.equal(await datedTasks.count(),0);
+    await uploadDate.selectOption('all');
+    await company.selectOption('');
+    assert.equal(await total.getAttribute('aria-valuetext'),'2 / 8');
+    assert.equal(await datedTasks.count(),4,'full view retains unknown dates');
+    await page.evaluate(()=>{window.fixtureLegacyDates=true;window.dispatchEvent(new Event('focus'));});
+    await page.getByText('交付平台暂未提供上传日期',{exact:true}).waitFor();
+    assert.equal(await uploadDate.isDisabled(),true);
+    assert.equal(await datedTasks.count(),4,'older servers still show the full queue');
+    await page.evaluate(()=>{window.fixtureLegacyDates=false;window.dispatchEvent(new Event('focus'));});
+    await page.getByText('交付平台暂未提供上传日期',{exact:true}).waitFor({state:'detached'});
+    assert.equal(await uploadDate.isEnabled(),true);
     const expanded = page.getByRole('list',{name:'符合筛选条件的录制'});
     await conclusion.selectOption('valid');
     await expanded.getByText('录制 001',{exact:true}).waitFor();

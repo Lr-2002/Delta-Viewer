@@ -9,11 +9,11 @@ use foxglove::messages::{CompressedImage, Pose, PoseInFrame, Quaternion, Timesta
 use foxglove::Encode;
 use mcap::records::{MessageHeader, Metadata};
 use mcap::sans_io::{SummaryReadEvent, SummaryReader, SummaryReaderOptions};
-use mcap::Writer;
+use mcap::{WriteOptions, Writer};
 use prost::Message as ProstMessage;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{Read, Seek};
+use std::io::{BufWriter, Read, Seek, Write};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -31,7 +31,13 @@ impl ExportAdapter for McapAdapter {
         let output = unique_file(context.destination_parent, &stem, "mcap");
         let partial = partial_sibling(&output);
         let file = File::create_new(&partial)?;
-        let mut writer = Writer::new(file).map_err(map_error)?;
+        let partial = PartialMcap(partial);
+        let options = if context.stream_mp4 {
+            WriteOptions::new().compression(None)
+        } else {
+            WriteOptions::new()
+        };
+        let mut writer = Writer::with_options(BufWriter::new(file), options).map_err(map_error)?;
         let state_schema_id = writer
             .add_schema("dohc.State", "jsonschema", STATE_SCHEMA.as_bytes())
             .map_err(map_error)?;
@@ -222,7 +228,7 @@ impl ExportAdapter for McapAdapter {
                 .map_err(map_error)?;
             written += 1;
 
-            if state.frame_id >= 0 {
+            if !context.stream_mp4 && state.frame_id >= 0 {
                 for stream in &context.data.summary.streams {
                     let frame_path = context
                         .media_root
@@ -231,23 +237,17 @@ impl ExportAdapter for McapAdapter {
                     if !is_regular_file(&frame_path) {
                         continue;
                     }
-                    let image = CompressedImage {
-                        timestamp: Some(foxglove_timestamp(timestamp)?),
-                        frame_id: stream.name.clone(),
-                        data: Bytes::from(fs::read(&frame_path)?),
-                        format: "jpeg".into(),
-                    };
-                    writer
-                        .write_to_known_channel(
-                            &MessageHeader {
-                                channel_id: image_channels[&stream.name],
-                                sequence,
-                                log_time: timestamp,
-                                publish_time: timestamp,
-                            },
-                            &image.encode_to_vec(),
-                        )
-                        .map_err(map_error)?;
+                    write_camera_frame(
+                        &mut writer,
+                        &stream.name,
+                        MessageHeader {
+                            channel_id: image_channels[&stream.name],
+                            sequence,
+                            log_time: timestamp,
+                            publish_time: timestamp,
+                        },
+                        Bytes::from(fs::read(&frame_path)?),
+                    )?;
                     written += 1;
                     if written.is_multiple_of(16) || written == total {
                         emit_progress(
@@ -267,12 +267,99 @@ impl ExportAdapter for McapAdapter {
                 }
             }
         }
+        if context.stream_mp4 {
+            // MCAP indexes messages by log time, including when streams are written separately.
+            let states = context
+                .data
+                .states
+                .iter()
+                .enumerate()
+                .filter_map(|(sequence, state)| {
+                    u64::try_from(state.frame_id)
+                        .ok()
+                        .map(|frame| (frame, (sequence, state)))
+                })
+                .collect::<BTreeMap<_, _>>();
+            for stream in &context.data.summary.streams {
+                let first = stream.first_frame.unwrap_or(context.range.start_frame);
+                let last = stream.last_frame.unwrap_or(context.range.end_frame);
+                let channel_id = image_channels[&stream.name];
+                crate::source::read_mp4_export_stream(
+                    context.source,
+                    &stream.name,
+                    states.range(first..=last).map(|(&frame, _)| frame),
+                    context.app,
+                    &context.cancelled,
+                    |frame, bytes| {
+                        let (sequence, state) = states[&frame];
+                        let timestamp = state.capture_time_ns.parse::<u64>().map_err(map_error)?;
+                        write_camera_frame(
+                            &mut writer,
+                            &stream.name,
+                            MessageHeader {
+                                channel_id,
+                                sequence: u32::try_from(sequence).unwrap_or(u32::MAX),
+                                log_time: timestamp,
+                                publish_time: timestamp,
+                            },
+                            Bytes::copy_from_slice(bytes),
+                        )?;
+                        written += 1;
+                        if written.is_multiple_of(32) {
+                            emit_progress(
+                                context.app,
+                                ProgressPayload {
+                                    task: "export".into(),
+                                    phase: format!("写入 MCAP · {}", stream.name),
+                                    current: written,
+                                    total,
+                                    bytes_done: 0,
+                                    total_bytes: context.data.summary.total_bytes,
+                                    current_path: context.source.display().to_string(),
+                                    elapsed_ms: started.elapsed().as_millis(),
+                                },
+                            );
+                        }
+                        Ok(())
+                    },
+                )?;
+            }
+        }
         writer.finish().map_err(map_error)?;
-        drop(writer);
-        verify_mcap(&partial, written, image_channels.keys().map(String::as_str))?;
-        storage::publish_noreplace(&partial, &output)?;
+        writer.into_inner().flush()?;
+        verify_mcap(
+            &partial.0,
+            written,
+            image_channels.keys().map(String::as_str),
+        )?;
+        storage::publish_noreplace(&partial.0, &output)?;
         Ok(output)
     }
+}
+
+struct PartialMcap(std::path::PathBuf);
+
+impl Drop for PartialMcap {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn write_camera_frame(
+    writer: &mut Writer<impl Write + Seek>,
+    stream: &str,
+    header: MessageHeader,
+    data: Bytes,
+) -> AppResult<()> {
+    let image = CompressedImage {
+        timestamp: Some(foxglove_timestamp(header.log_time)?),
+        frame_id: stream.into(),
+        data,
+        format: "jpeg".into(),
+    };
+    writer
+        .write_to_known_channel(&header, &image.encode_to_vec())
+        .map_err(map_error)
 }
 
 fn verify_mcap<'a>(

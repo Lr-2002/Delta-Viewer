@@ -255,7 +255,19 @@
 
 .outbound-queue-overview { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
 .outbound-company-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
-.outbound-company-filter select { max-width: 160px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); }
+.outbound-company-filter select, .outbound-upload-date-range input { max-width: 160px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); }
+.outbound-upload-date-range { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.outbound-upload-date-unavailable { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.outbound-upload-date-progress { flex: 0 0 100%; min-width: 0; font-size: 12px; }
+.outbound-upload-date-progress summary { display: list-item; width: fit-content; cursor: pointer; color: var(--ink); }
+.outbound-upload-date-progress p { margin: 8px 0 0; color: var(--muted); }
+.outbound-upload-date-table { overflow: auto; max-height: min(220px, 26dvh); margin-top: 8px; border-block: 1px solid var(--line); }
+.outbound-upload-date-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.outbound-upload-date-table th, .outbound-upload-date-table td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.outbound-upload-date-table th:first-child { text-align: left; }
+.outbound-upload-date-table thead th { position: sticky; top: 0; background: var(--surface); color: var(--muted); }
+.outbound-upload-date-table button { border: 0; background: transparent; color: inherit; padding: 3px 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.outbound-task-upload-date { display: block; margin-top: 4px; }
 .outbound-reason-filter select { width: 240px; max-width: min(240px, 65vw); text-overflow: ellipsis; }
 .outbound-queue-progress, .outbound-progress-status { flex: 1; min-width: 0; }
 .outbound-progress-status { color: var(--muted); font-size: 12px; }

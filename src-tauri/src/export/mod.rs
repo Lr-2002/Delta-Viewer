@@ -28,6 +28,7 @@ pub struct ExportContext<'a> {
     pub data: &'a EpisodeData,
     pub range: ExportRange,
     pub full_range: bool,
+    pub stream_mp4: bool,
     pub annotation: Option<&'a EpisodeAnnotation>,
     pub provenance: ExportProvenance,
     frame_ids: BTreeSet<u64>,
@@ -72,6 +73,14 @@ pub(crate) struct ExportJob<'a> {
 }
 
 pub(crate) fn export_episode(job: ExportJob<'_>) -> AppResult<ExportResult> {
+    let index = source::scan_episode_index(job.source_path, job.app, job.cancelled)?;
+    export_episode_with_index(job, &index)
+}
+
+pub(crate) fn export_episode_with_index(
+    job: ExportJob<'_>,
+    index: &source::EpisodeIndex,
+) -> AppResult<ExportResult> {
     let ExportJob {
         format,
         source_path,
@@ -85,8 +94,11 @@ pub(crate) fn export_episode(job: ExportJob<'_>) -> AppResult<ExportResult> {
         cancelled,
     } = job;
     let started = Instant::now();
-    let index = source::scan_episode_index(source_path, app, cancelled)?;
-    let source_data = source::load_episode_with_index(source_path, &index, cancelled)?;
+    let mut source_data = source::load_episode_with_index(source_path, index, cancelled)?;
+    source_data
+        .summary
+        .streams
+        .retain(|stream| stream.name != "t265_pose");
     let full_range = episode_range(&source_data)?;
     let range = requested_range.unwrap_or(full_range);
     validate_range(range, full_range)?;
@@ -105,11 +117,13 @@ pub(crate) fn export_episode(job: ExportJob<'_>) -> AppResult<ExportResult> {
         destination_parent,
         source_data.summary.total_bytes,
     )?;
-    let staged = if index.segment.is_some() || source::is_mp4_episode(source_path) {
+    let mp4 = source::is_mp4_episode(source_path);
+    let stream_mp4 = matches!(format, ExportFormat::Mcap) && mp4 && index.segment.is_none();
+    let staged = if (index.segment.is_some() || mp4) && !stream_mp4 {
         Some(stage_export_jpegs(
             source_path,
             destination_parent,
-            &index,
+            index,
             &source_data,
             range,
             app,
@@ -121,7 +135,7 @@ pub(crate) fn export_episode(job: ExportJob<'_>) -> AppResult<ExportResult> {
     let media_root = staged
         .as_ref()
         .map_or(source_path, |stage| stage.0.as_path());
-    let mut data = select_episode_data(media_root, &source_data, range, cancelled)?;
+    let mut data = select_episode_data(media_root, &source_data, range, stream_mp4, cancelled)?;
     if staged.is_some() {
         data.summary.streams.retain(|stream| stream.frame_count > 0);
         if data.summary.streams.is_empty() {
@@ -146,6 +160,7 @@ pub(crate) fn export_episode(job: ExportJob<'_>) -> AppResult<ExportResult> {
         data: &data,
         range,
         full_range: range == full_range,
+        stream_mp4,
         annotation,
         provenance,
         frame_ids,
@@ -259,20 +274,14 @@ fn stage_export_jpegs(
             if start > end {
                 continue;
             }
-            let mut remaining = ids.range(start..=end).peekable();
-            while let Some(&start) = remaining.peek().copied() {
-                check_export_cancelled(cancelled)?;
-                let frames = source::read_mp4_export_batch(root, &stream.name, start, end, app)?;
-                let last_decoded = frames.last().map(|frame| frame.0).ok_or_else(|| {
-                    AppError::Message(format!("{} 未解码出导出帧 {start}", stream.name))
-                })?;
-                for (id, bytes) in frames {
-                    if ids.contains(&id) {
-                        fs::write(target.join(format!("{id}.jpg")), bytes.as_slice())?;
-                    }
-                }
-                while remaining.next_if(|id| **id <= last_decoded).is_some() {}
-            }
+            source::read_mp4_export_stream(
+                root,
+                &stream.name,
+                ids.range(start..=end).copied(),
+                app,
+                cancelled,
+                |id, bytes| Ok(fs::write(target.join(format!("{id}.jpg")), bytes)?),
+            )?;
         } else if let Some(files) = index.stream_files.get(&stream.name) {
             for (id, path) in &files.frames {
                 if ids.contains(id) {
@@ -406,6 +415,7 @@ fn select_episode_data(
     source_root: &Path,
     source_data: &EpisodeData,
     range: ExportRange,
+    stream_mp4: bool,
     cancelled: &AtomicBool,
 ) -> AppResult<EpisodeData> {
     let states = source_data
@@ -438,6 +448,23 @@ fn select_episode_data(
         if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(AppError::Cancelled);
         }
+        if stream_mp4 {
+            if source_stream
+                .first_frame
+                .zip(source_stream.last_frame)
+                .is_some_and(|(first, last)| {
+                    first <= range.end_frame
+                        && range.start_frame <= last
+                        && selected_ids
+                            .range(first.max(range.start_frame)..=last.min(range.end_frame))
+                            .next()
+                            .is_some()
+                })
+            {
+                streams.push(source_stream.clone());
+            }
+            continue;
+        }
         let files = source::collect_stream_files(source_root, &source_stream.name, cancelled)?;
         let mut selected = BTreeMap::new();
         let mut stream_bytes = 0_u64;
@@ -466,8 +493,12 @@ fn select_episode_data(
     }
 
     let mut summary = source_data.summary.clone();
-    summary.total_files = total_files;
-    summary.total_bytes = total_bytes;
+    if !stream_mp4 {
+        summary.total_files = total_files;
+        summary.total_bytes = total_bytes;
+    } else if streams.is_empty() {
+        return Err(AppError::Message("所选帧范围内没有可导出的相机画面".into()));
+    }
     summary.state_count = states.len() as u64;
     summary.start_time_ns = states.first().map(|state| state.capture_time_ns.clone());
     summary.end_time_ns = states.last().map(|state| state.capture_time_ns.clone());
@@ -622,6 +653,10 @@ mod tests {
                 "segments":[{"path":format!("{name}/0.mp4")},{"path":format!("{name}/1.mp4")}]}),
             );
         }
+        streams.insert(
+            "t265_pose".into(),
+            serde_json::json!({"fps":30,"frame_count":60,"path":"t265_pose.jsonl"}),
+        );
         fs::write(
             root.join(".session_meta/manifest.json"),
             serde_json::to_vec(&serde_json::json!({
@@ -1195,7 +1230,8 @@ mod tests {
             start_frame: 2,
             end_frame: 3,
         };
-        let selected = select_episode_data(&source, &data, range, &AtomicBool::new(false)).unwrap();
+        let selected =
+            select_episode_data(&source, &data, range, false, &AtomicBool::new(false)).unwrap();
         assert_eq!(
             selected
                 .states

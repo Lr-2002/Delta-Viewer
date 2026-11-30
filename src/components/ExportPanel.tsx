@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Database,
   FileArchive,
+  ExternalLink,
   FolderOpen,
   FolderOutput,
   LoaderCircle,
@@ -59,8 +60,8 @@ export function ExportPanel({
   result,
   busy,
   onSelectFormat,
-  onCheck,
   onExport,
+  onOpen,
   onReveal,
 }: {
   data: EpisodeData;
@@ -74,13 +75,14 @@ export function ExportPanel({
   result: ExportResult | null;
   busy: boolean;
   onSelectFormat: (format: ExportFormat) => void;
-  onCheck: () => void;
   onExport: () => void;
+  onOpen: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
   useLanguage();
-  const blocked = !validationReady || rangeStatus === "error";
+  const blocked = validationReady && rangeStatus === "error";
   const selected = FORMATS.find((format) => format.id === selectedFormat) ?? FORMATS[0];
+  const resultFormat = FORMATS.find((format) => format.id === result?.format);
 
   return (
     <div className="export-view">
@@ -147,8 +149,8 @@ export function ExportPanel({
         <button
           className="button button-primary export-button"
           type="button"
-          onClick={validationReady ? onExport : onCheck}
-          disabled={busy || (validationReady && blocked)}
+          onClick={onExport}
+          disabled={busy || blocked}
         >
           {busy ? <LoaderCircle className="spin" size={17} /> : <FolderOutput size={17} />}
           {validationReady ? t("选择目录并导出") : t("检查数据后导出")}
@@ -159,7 +161,7 @@ export function ExportPanel({
         <div className="export-result" role="status">
           <CheckCircle2 size={21} />
           <div>
-            <strong>{t("导出完成")}</strong>
+            <strong>{resultFormat ? t("{0} 导出完成", [resultFormat.name]) : t("导出完成")}</strong>
             <span title={tr(result.outputPath)}>{shortPath(result.outputPath, 86)}</span>
             {result.metadataPath ? <small title={tr(result.metadataPath)}>{t("Metadata 已写入：")}{shortPath(result.metadataPath, 72)}</small> : null}
           </div>
@@ -168,21 +170,20 @@ export function ExportPanel({
             <span>{tr(formatBytes(result.totalBytes))}</span>
             <span>{tr((result.elapsedMs / 1000).toFixed(1))} s</span>
           </div>
-          <button
-            className="icon-button export-reveal"
-            type="button"
-            onClick={() => onReveal(result.outputPath)}
-            title={t("在文件管理器中显示")}
-            aria-label={t("在文件管理器中显示")}
-          >
-            <FolderOpen size={17} />
-          </button>
+          <div className="export-result-actions">
+            <button className="button button-secondary" type="button" onClick={() => onOpen(result.outputPath)}>
+              <ExternalLink size={16} />{t(result.format === "lerobot_v2" ? "打开导出文件夹" : "打开导出文件")}
+            </button>
+            <button className="button button-secondary" type="button" onClick={() => onReveal(result.outputPath)}>
+              <FolderOpen size={16} />{t("查看所在文件夹")}
+            </button>
+          </div>
         </div>
       ) : null}
 
       {blocked ? (
         <div className="export-blocked">
-          {validationReady ? t("当前裁剪片段包含错误。请先在“检查”中处理解码、空流或状态数据问题。") : t("数据检查完成后才可导出。")}
+          {t("当前裁剪片段包含错误。请先在“检查”中处理解码、空流或状态数据问题。")}
         </div>
       ) : null}
     </div>

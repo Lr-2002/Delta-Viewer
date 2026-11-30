@@ -14,7 +14,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -614,25 +614,199 @@ pub(crate) fn read_mp4_preview_batch(
         start_frame_id,
         start_frame_id.saturating_add(239),
         app,
-        true,
     )
 }
 
-pub(crate) fn read_mp4_export_batch(
+pub(crate) fn read_mp4_export_stream(
     root: &Path,
     stream: &str,
-    start_frame_id: u64,
-    end_frame_id: u64,
+    frame_ids: impl Iterator<Item = u64>,
     app: Option<&AppHandle>,
-) -> AppResult<Vec<(u64, Arc<Vec<u8>>)>> {
-    read_mp4_frame_batch(
-        root,
-        stream,
-        start_frame_id,
-        end_frame_id.min(start_frame_id.saturating_add(47)),
-        app,
-        false,
-    )
+    cancelled: &AtomicBool,
+    mut write: impl FnMut(u64, &[u8]) -> AppResult<()>,
+) -> AppResult<()> {
+    let manifest = read_mp4_manifest(root)?
+        .ok_or_else(|| AppError::Message("当前记录不是 MP4 视频格式".into()))?;
+    let info = manifest
+        .streams
+        .get(stream)
+        .ok_or_else(|| AppError::InvalidStream(stream.to_string()))?;
+    let segments = info["segments"]
+        .as_array()
+        .ok_or_else(|| AppError::Message(format!("{stream} 的 MP4 清单缺少 segments")))?;
+    let count = info["frame_count"].as_u64().unwrap_or_default();
+    let fps = info["fps"].as_f64().unwrap_or(60.0).max(1.0);
+    let segment_seconds = manifest.segment_seconds.unwrap_or(300.0).max(1.0);
+    let start_frame = manifest.stream_start_frame(stream);
+    let capture_times = crate::recording_timing::load(root, stream, count, manifest.timeline_fps)
+        .ok()
+        .flatten();
+    let mut by_segment = BTreeMap::<usize, Vec<(u64, u64)>>::new();
+    for frame in frame_ids {
+        let relative = frame.saturating_sub(start_frame);
+        let target = capture_times.as_ref().map_or_else(
+            || (relative as f64 * fps / manifest.timeline_fps.max(1.0)).floor() as u64,
+            |times| crate::recording_timing::index_for(times, frame),
+        );
+        if target < count {
+            let segment = (target as f64 / fps / segment_seconds).floor() as usize;
+            by_segment.entry(segment).or_default().push((frame, target));
+        }
+    }
+    let canonical_root = root.canonicalize()?;
+    for (segment, targets) in by_segment {
+        check_cancelled(cancelled)?;
+        let relative = segments
+            .get(segment)
+            .and_then(|entry| entry["path"].as_str())
+            .ok_or_else(|| AppError::Message(format!("{stream} 找不到对应的 MP4 分段")))?;
+        let video = root.join(relative).canonicalize()?;
+        if !video.starts_with(&canonical_root) || !is_regular_file(&video) {
+            return Err(AppError::MissingPath(video.display().to_string()));
+        }
+        let media_fps = probed_mp4_fps(&video, app).unwrap_or(fps).max(1.0);
+        let first = targets[0].1;
+        let last = targets[targets.len() - 1].1;
+        let timestamp =
+            ((first as f64 - segment as f64 * segment_seconds * fps - 0.25) / media_fps).max(0.0);
+        let mut positions = targets.into_iter().peekable();
+        decode_mp4_export_segment(
+            &video,
+            timestamp,
+            last - first + 1,
+            app,
+            cancelled,
+            |offset, jpeg| {
+                while let Some((frame, _)) =
+                    positions.next_if(|(_, target)| *target == first + offset)
+                {
+                    write(frame, jpeg)?;
+                }
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn decode_mp4_export_segment(
+    video: &Path,
+    timestamp: f64,
+    count: u64,
+    app: Option<&AppHandle>,
+    cancelled: &AtomicBool,
+    mut write: impl FnMut(u64, &[u8]) -> AppResult<()>,
+) -> AppResult<()> {
+    let mut child = crate::export::lerobot::ffmpeg_candidates(app)
+        .into_iter()
+        .find_map(|ffmpeg| {
+            Command::new(ffmpeg)
+                .args([
+                    "-nostdin",
+                    "-xerror",
+                    "-v",
+                    "error",
+                    "-threads",
+                    "2",
+                    "-ss",
+                    &format!("{timestamp:.6}"),
+                    "-i",
+                ])
+                .arg(video)
+                .args([
+                    "-map",
+                    "0:v:0",
+                    "-frames:v",
+                    &count.to_string(),
+                    "-fps_mode",
+                    "passthrough",
+                    "-threads",
+                    "2",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "mjpeg",
+                    "-q:v",
+                    "2",
+                    "pipe:1",
+                ])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .ok()
+        })
+        .ok_or_else(|| AppError::Message("找不到可运行的导出 FFmpeg".into()))?;
+    let stdout = child.stdout.take().expect("piped FFmpeg stdout");
+    let stderr = child.stderr.take().expect("piped FFmpeg stderr");
+    std::thread::scope(|scope| {
+        let (send, receive) = std::sync::mpsc::sync_channel(2);
+        let frames = scope.spawn(move || {
+            let mut input = BufReader::new(stdout);
+            for _ in 0..count {
+                if send.send(read_export_jpeg(&mut input)).is_err() {
+                    break;
+                }
+            }
+        });
+        let errors = scope.spawn(move || {
+            let mut input = BufReader::new(stderr);
+            let mut message = Vec::new();
+            let _ = (&mut input).take(8192).read_to_end(&mut message);
+            let _ = std::io::copy(&mut input, &mut std::io::sink());
+            message
+        });
+        let result = (|| {
+            for offset in 0..count {
+                loop {
+                    check_cancelled(cancelled)?;
+                    match receive.recv_timeout(std::time::Duration::from_millis(100)) {
+                        Ok(frame) => {
+                            write(offset, &frame?)?;
+                            break;
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(error) => return Err(AppError::Message(error.to_string())),
+                    }
+                }
+            }
+            Ok(())
+        })();
+        drop(receive);
+        if result.is_err() {
+            let _ = child.kill();
+        }
+        let status = child.wait()?;
+        let _ = frames.join();
+        let stderr = errors.join().unwrap_or_default();
+        if !stderr.is_empty() && !status.success() && !cancelled.load(Ordering::Relaxed) {
+            return Err(AppError::Message(format!(
+                "{}: {}",
+                video.display(),
+                String::from_utf8_lossy(&stderr).trim()
+            )));
+        }
+        result?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(AppError::Message(format!(
+                "{}: FFmpeg 退出 {status}",
+                video.display()
+            )))
+        }
+    })
+}
+
+fn read_export_jpeg(reader: &mut impl BufRead) -> AppResult<Vec<u8>> {
+    const MAX_JPEG_BYTES: u64 = 32 * 1024 * 1024;
+    let mut frame = Vec::new();
+    let mut input = reader.take(MAX_JPEG_BYTES);
+    while input.read_until(0xd9, &mut frame)? > 0 {
+        if frame.ends_with(&[0xff, 0xd9]) && frame.starts_with(&[0xff, 0xd8]) {
+            return Ok(frame);
+        }
+    }
+    Err(AppError::Message("MP4 未解码出完整导出画面".into()))
 }
 
 fn read_mp4_frame_batch(
@@ -641,7 +815,6 @@ fn read_mp4_frame_batch(
     start_frame_id: u64,
     end_frame_id: u64,
     app: Option<&AppHandle>,
-    preview: bool,
 ) -> AppResult<Vec<(u64, Arc<Vec<u8>>)>> {
     let manifest = read_mp4_manifest(root)?
         .ok_or_else(|| AppError::Message("当前记录不是 MP4 视频格式".into()))?;
@@ -710,38 +883,22 @@ fn read_mp4_frame_batch(
     if !is_regular_file(&video_path) {
         return Err(AppError::MissingPath(video_path.display().to_string()));
     }
-    if !preview && !video_path.canonicalize()?.starts_with(root.canonicalize()?) {
-        return Err(AppError::Message(format!(
-            "MP4 分段不在当前记录内: {relative_path}"
-        )));
-    }
     let media_fps = probed_mp4_fps(&video_path, app).unwrap_or(fps);
-    let mut local_timestamp = first_target as f64 / media_fps.max(1.0)
+    let local_timestamp = first_target as f64 / media_fps.max(1.0)
         - segment_index as f64 * segment_seconds * fps / media_fps.max(1.0);
-    if !preview {
-        // Keep the intended CFR sample on the included side of timestamp rounding.
-        local_timestamp = (local_timestamp - 0.25 / media_fps.max(1.0)).max(0.0);
-    }
-    let downscale = preview
-        && stream_info
-            .get("width")
-            .and_then(|value| value.as_u64())
-            .is_some_and(|width| width > 1280);
+    let downscale = stream_info
+        .get("width")
+        .and_then(|value| value.as_u64())
+        .is_some_and(|width| width > 1280);
     let mut failures = Vec::new();
     for ffmpeg in crate::export::lerobot::ffmpeg_candidates(app) {
         let mut command = Command::new(&ffmpeg);
-        if !preview {
-            command.args(["-nostdin", "-xerror", "-threads", "2"]);
-        }
         command
             .args(["-v", "error", "-ss", &format!("{local_timestamp:.6}"), "-i"])
             .arg(&video_path)
             .args(["-frames:v", &decode_count.to_string()]);
         if downscale {
             command.args(["-vf", "scale=1280:-2"]);
-        }
-        if !preview {
-            command.args(["-fps_mode", "passthrough", "-threads", "2"]);
         }
         let output = command
             .args([
@@ -750,7 +907,7 @@ fn read_mp4_frame_batch(
                 "-vcodec",
                 "mjpeg",
                 "-q:v",
-                if preview { "5" } else { "2" },
+                "5",
                 "pipe:1",
             ])
             .output();

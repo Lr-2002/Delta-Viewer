@@ -44,6 +44,7 @@ export function BatchExportPanel({
   onToggleAll,
   onSelectFormat,
   onExport,
+  onOpen,
   onReveal,
 }: {
   items: AnnotatedEpisodeSummary[];
@@ -58,6 +59,7 @@ export function BatchExportPanel({
   onToggleAll: () => void;
   onSelectFormat: (format: ExportFormat) => void;
   onExport: () => void;
+  onOpen: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
   useLanguage();
@@ -203,7 +205,9 @@ export function BatchExportPanel({
             <span>{result.totalFiles}{" " + t("个文件 ·") + " "}{tr(formatBytes(result.totalBytes))} · {tr((result.elapsedMs / 1000).toFixed(1))} s</span>
           </header>
           <div className="batch-result-list">
-            {result.items.map((item) => (
+            {result.items.map((item) => {
+              const output = item.result;
+              return (
               <div className={`batch-result-row result-${item.status}`} key={item.episodeId}>
                 <span className="batch-result-status-icon">
                   {item.status === "exported" ? <Check size={15} /> : <CircleAlert size={15} />}
@@ -218,17 +222,21 @@ export function BatchExportPanel({
                   ) : null}
                 </div>
                 <div className="batch-result-actions">
-                  {item.result ? (
+                  {output ? (<>
+                    <button className="button button-secondary batch-result-action" type="button" onClick={() => onOpen(output.outputPath)}>
+                      <FileText size={14} />
+                      <span>{t(output.format === "lerobot_v2" ? "打开导出文件夹" : "打开导出文件")}</span>
+                    </button>
                     <button
                       className="button button-secondary batch-result-action"
                       type="button"
-                      onClick={() => onReveal(item.result?.outputPath ?? "")}
+                      onClick={() => onReveal(output.outputPath)}
                       title={t("打开导出文件所在位置")}
                     >
                       <FolderOpen size={14} />
                       <span>{t("打开文件所在位置")}</span>
                     </button>
-                  ) : (
+                  </>) : (
                     <button
                       className="button button-secondary batch-result-action"
                       type="button"
@@ -241,7 +249,8 @@ export function BatchExportPanel({
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
           {selectedFailure ? (
             <section className="batch-failure-log" aria-label={t("{0} 失败日志", [tr(selectedFailure.trajectoryCode)])}>

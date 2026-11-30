@@ -84,6 +84,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 use validation_cache::ValidationCache;
 
 #[derive(Clone)]
@@ -2910,6 +2911,57 @@ async fn list_partial_imports(
     .map_err(|error| error.to_string())
 }
 
+#[derive(Default)]
+struct ExportOutputs {
+    owner: String,
+    single: Vec<String>,
+    batch: Vec<String>,
+}
+
+fn remember_export_outputs(app: &AppHandle, owner: String, paths: Vec<String>, batch: bool) {
+    if let Ok(mut outputs) = app.state::<Mutex<ExportOutputs>>().lock() {
+        if outputs.owner != owner {
+            *outputs = ExportOutputs {
+                owner,
+                ..Default::default()
+            };
+        }
+        if batch {
+            outputs.batch = paths;
+        } else {
+            outputs.single = paths;
+        }
+    }
+}
+
+#[tauri::command]
+async fn open_export_output(
+    app: AppHandle,
+    auth: State<'_, AuthState>,
+    outputs: State<'_, Mutex<ExportOutputs>>,
+    path: String,
+) -> Result<(), String> {
+    let user = auth.require_user().map_err(|error| error.to_string())?;
+    let permitted = outputs.lock().is_ok_and(|outputs| {
+        outputs.owner == user.username
+            && (outputs.single.contains(&path) || outputs.batch.contains(&path))
+    });
+    if !permitted {
+        return Err("此路径不是当前账号本次导出的文件。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = std::fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        if !info.is_file() && !info.is_dir() {
+            return Err("导出结果已被移走或替换。".into());
+        }
+        app.opener()
+            .open_path(path, None::<&str>)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 async fn export_episode(
     app: AppHandle,
@@ -2936,22 +2988,33 @@ async fn export_episode(
         let _task = task;
         let _progress = source::enter_operation_progress(operation_id);
         let root = Path::new(&source_path);
-        let fingerprint = source::episode_fingerprint(root, &cancelled)?;
-        let report = cache.report_for(root, &fingerprint)?;
+        let index = source::scan_episode_index(root, None, &cancelled)?;
+        let report = cache.report_for(root, &index.fingerprint)?;
         let canonical_root = std::fs::canonicalize(root)?;
-        let annotation = annotations::load_annotation(&data_root, &canonical_root, &fingerprint)?;
-        export::export_episode(export::ExportJob {
-            format,
-            source_path: root,
-            destination_parent: Path::new(&destination_parent),
-            validation_report: &report,
-            annotation: annotation.as_ref(),
-            exported_by: &exported_by,
-            acknowledge_warnings,
-            requested_range: range,
-            app: Some(&app),
-            cancelled: &cancelled,
-        })
+        let annotation =
+            annotations::load_annotation(&data_root, &canonical_root, &index.fingerprint)?;
+        let result = export::export_episode_with_index(
+            export::ExportJob {
+                format,
+                source_path: root,
+                destination_parent: Path::new(&destination_parent),
+                validation_report: &report,
+                annotation: annotation.as_ref(),
+                exported_by: &exported_by,
+                acknowledge_warnings,
+                requested_range: range,
+                app: Some(&app),
+                cancelled: &cancelled,
+            },
+            &index,
+        )?;
+        remember_export_outputs(
+            &app,
+            exported_by.username,
+            vec![result.output_path.clone()],
+            false,
+        );
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -2984,7 +3047,8 @@ async fn export_annotated_episodes(
     tauri::async_runtime::spawn_blocking(move || -> error::AppResult<BatchExportResult> {
         let _task = task;
         let _progress = source::enter_operation_progress(operation_id);
-        export::export_annotated_episodes(export::BatchExportJob {
+        let owner = user.username.clone();
+        let result = export::export_annotated_episodes(export::BatchExportJob {
             request,
             data_root: &data_root,
             reports_dir: &reports_dir,
@@ -2992,7 +3056,22 @@ async fn export_annotated_episodes(
             processed_by: user,
             app: Some(&app),
             cancelled: &cancelled,
-        })
+        })?;
+        remember_export_outputs(
+            &app,
+            owner,
+            result
+                .items
+                .iter()
+                .filter_map(|item| {
+                    item.result
+                        .as_ref()
+                        .map(|output| output.output_path.clone())
+                })
+                .collect(),
+            true,
+        );
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -3316,6 +3395,7 @@ pub fn run() {
         .manage(d1_ssh::SshState::default())
         .manage(d1_logs::ReportState::default())
         .manage(TaskControl::default())
+        .manage(Mutex::new(ExportOutputs::default()))
         .manage(updater::UpdateState::default())
         .manage(review_outbox::OutboxState::default())
         .manage(Arc::new(task_center::QcCache::default()))
@@ -3454,6 +3534,7 @@ pub fn run() {
             record_operation_error,
             list_operation_errors,
             export_episode,
+            open_export_output,
             export_annotated_episodes,
             export_validation_report,
             cancel_task,

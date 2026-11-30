@@ -385,7 +385,7 @@ lesson("export", "single-export", "选择格式、确认导出并打开结果", 
   exports, f(".format-picker", "目标导出格式", "Target export format", ["按用途选 MCAP、HDF5 或 LeRobot v2.1。", "Choose MCAP, HDF5 or LeRobot v2.1." ]),
   on("选择目录并导出", "Choose folder and export", nativePicker, ".export-result"),
   observe(".export-result", "文件数、输出和元数据", "Output, file count and metadata"),
-  on("在文件管理器中显示", "Show in file manager"),
+  on("查看所在文件夹", "Show in folder"),
 ], { wiki: "Data-Export", needs: ["打开已检查的 JPEG 类练习录制，准备可写输出目录。", "Open a validated JPEG-based recording and have a writable destination."], writes: true });
 lesson("export", "batch-export", "筛选源可用项、全选并批量导出", "Select available sources and export in a batch", [
   c(".view-tabs button,.empty-workspace button", "批量", "Batch"), on("刷新本地标注", "Refresh local annotations"),

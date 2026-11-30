@@ -6,7 +6,7 @@ import { tr } from "./i18n";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import packageInfo from "../../package.json";
 import d1Configuration from "../../config/d1-manager.json";
 import type { DeviceAvailability, DeviceConnectionMode, DeviceBundlePreview, DeviceBundleRequest, DeviceRun, DevicePage, DevicePageApiRequest, DevicePageApiResponse, DevicePageRequest, DeviceUpgradeRequest, OtaLogRecord, WifiSnapshot, WifiNetwork, OtaServiceStatus, OtaPreview, OtaSubmitResult, DeviceOtaStatus, DiagnosticServiceStatus, LogPreview, LogUploadReceipt } from "./d1";
@@ -983,7 +983,7 @@ export async function revealOutput(path: string): Promise<void> {
 }
 
 export async function openOutput(path: string): Promise<void> {
-  if (isTauriRuntime()) await openPath(path);
+  if (isTauriRuntime()) await invoke("open_export_output", { path });
 }
 
 export async function exportSupervisionReport(
