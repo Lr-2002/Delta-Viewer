@@ -418,7 +418,9 @@ button.outbound-directory-recording:hover { text-decoration: underline; }
 .outbound-company-filter select, .outbound-upload-date-range input { max-width: 160px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); }
 .outbound-upload-date-range { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .outbound-upload-date-unavailable { flex-basis: 100%; color: var(--muted); font-size: 12px; }
-.outbound-upload-date-progress { flex: 0 0 100%; min-width: 0; font-size: 12px; }
+.outbound-quality-comparisons { display: flex; flex: 0 0 100%; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
+.outbound-upload-date-progress { min-width: 0; font-size: 12px; }
+.outbound-upload-date-progress[open] { flex-basis: 100%; }
 .outbound-upload-date-progress summary {
   display: flex;
   align-items: center;
@@ -450,10 +452,13 @@ button.outbound-directory-recording:hover { text-decoration: underline; }
 .outbound-queue-bar span { flex-basis: 0; }
 .outbound-queue-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .outbound-queue-legend i { width: 7px; height: 7px; border-radius: 2px; }
-.outbound-queue-progress .valid { background: #39855e; }
-.outbound-queue-progress .invalid { background: #b64e4e; }
-.outbound-queue-progress .anomalous { background: #b98225; }
-.outbound-queue-progress .pending { background: #d9dce2; }
+.outbound-queue .valid:is(i, .outbound-queue-bar span) { background: #39855e; }
+.outbound-queue .invalid:is(i, .outbound-queue-bar span) { background: #b64e4e; }
+.outbound-queue .anomalous:is(i, .outbound-queue-bar span) { background: #b98225; }
+.outbound-queue .pending:is(i, .outbound-queue-bar span) { background: #d9dce2; }
+.outbound-company-progress td:nth-child(2) { width: 30%; }
+.outbound-company-progress .outbound-queue-bar { min-width: 110px; height: 9px; }
+.outbound-company-progress th i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 2px; }
 .outbound-review .outbound-pending-filter { flex: 0 0 auto; min-height: 32px; white-space: nowrap; }
 .outbound-review .outbound-pending-filter[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 @media (max-width: 460px) {

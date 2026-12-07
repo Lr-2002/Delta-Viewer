@@ -145,11 +145,13 @@ export async function persistPendingReviewAudit(): Promise<void> {
   if (pendingWrites.size || queue?.volatileCount()) throw Error("监管记录尚未保存，暂不能关闭或切换数据");
 }
 
-export async function pauseAndPersistReviewAudit(): Promise<() => void> {
+export async function pauseAndPersistReviewAudit({onlyPending=false} = {}): Promise<() => void> {
   // Freeze recording until logout or installation finishes so no new volatile
   // events appear after draining. A failed exit can resume the same session.
   paused = true;
-  try { await persistPendingReviewAudit(); }
+  const pending = writing || pendingWrites.size || queue?.volatileCount()
+    || [...nativeQueues.values()].some(native => native.volatileCount());
+  try { if (!onlyPending || pending) await persistPendingReviewAudit(); }
   catch (error) { paused = false; throw error; }
   return () => { paused = false; };
 }

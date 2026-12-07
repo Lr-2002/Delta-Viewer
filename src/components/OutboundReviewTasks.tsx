@@ -11,7 +11,7 @@ import {matchShortcut,shortcutBlocked} from "../lib/shortcuts";
 import {OutboundReasonDialog} from "./OutboundReasonDialog";
 import {OutboundClipEditor, updateClipRanges, type ClipRange, type OutboundClipSpan} from "./OutboundClipEditor";
 import {OutboundBatchConclusions, OutboundConclusionFilter, batchConclusionCount, batchMatchesReason, outboundConclusionReasons, useOutboundBatchDetails, type ConclusionFilter} from "./OutboundTaskConclusions";
-import {addOutboundProgress, emptyOutboundProgress, outboundValidRate, OutboundUploadDateProgressTable} from "./OutboundUploadDateProgress";
+import {addOutboundProgress, emptyOutboundProgress, outboundValidRate, OutboundCompanyProgressTable, OutboundUploadDateProgressTable} from "./OutboundUploadDateProgress";
 import {groupOutboundTasks, OutboundFolderButton, OutboundTaskDirectory} from "./OutboundTaskDirectory";
 import "./outbound-review.css";
 
@@ -990,6 +990,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     const canOpen=()=>current()&&intent===openIntent.current;
     const open=async(detail:OutboundBatch)=>{
       if(!canOpen())return;
+      if(detail.claim!==currentUser.username)throw new Error("OUTBOUND_NOT_OWNER");
       if(targetRecordingId&&!detail.recordings.some(row=>row.id===targetRecordingId))throw new Error(t("该录制已不在批次中，请刷新后重试。"));
       await onOpenReview?.({...detail,reasonOptions,anomalousReasonOptions,reviewedElsewhere:item.reviewedElsewhere,
         pendingOnly:conclusionFilter==="pending",initialRecordingId:targetRecordingId},canOpen);
@@ -1000,8 +1001,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     try{
       if(action==="verify"){await verifyTaskResult(item,original as "claim"|"release",current,feedback,open);return;}
       if(action==="open"){
-        const detail=item.recordings.length?item:(await listOutboundBatches(item.id,protocol)).batches.find(value=>value.id===item.id);
-        if(!detail)throw new Error("OUTBOUND_BATCH_NOT_FOUND");
+        const detail=item.recordings.length?item:await loadBatch(item);
         await open(detail);return;
       }
       const result=await changeOutboundBatch(item,action,undefined,undefined,undefined,protocol);
@@ -1057,6 +1057,19 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     }
     return [...days].sort(([a],[b])=>(b??"").localeCompare(a??""));
   },[uploadDateProgress,selectedCompany,matchesUploadDate]);
+  const companyComparison=useMemo(()=>{
+    const countsByCompany=new Map<string | null, OutboundProgress>();
+    if(uploadDateProgress){
+      for(const row of uploadDateProgress){
+        if(matchesUploadDate(row.uploadDate))countsByCompany.set(row.companyId,addOutboundProgress(countsByCompany.get(row.companyId)??emptyOutboundProgress,row));
+      }
+    }else{
+      for(const [id,counts] of Object.entries(companyProgress))countsByCompany.set(id,counts);
+    }
+    const names=new Map(companies.map(company=>[company.id,company.name]));
+    return Array.from(countsByCompany,([id,counts])=>({id,name:id ? names.get(id)??id : "",counts})).filter(row=>row.counts.total>0)
+      .sort((a,b)=>b.counts.total-a.counts.total||a.name.localeCompare(b.name,localeTag()));
+  },[companies,companyProgress,uploadDateProgress,matchesUploadDate]);
   const dateTotals=useMemo(()=>dailyProgress.reduce((sum,[,counts])=>addOutboundProgress(sum,counts),emptyOutboundProgress),[dailyProgress]);
   const conclusionBatches=useMemo(()=>conclusionFilter?datedBatches.filter(item=>batchConclusionCount(item,conclusionFilter)>0):datedBatches,[datedBatches,conclusionFilter]);
   const reasonCategory=conclusionFilter==="invalid"||conclusionFilter==="anomalous"?conclusionFilter:null;
@@ -1066,7 +1079,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     return company.dates.flatMap(folder=>folderOpen(folder.key,company.dates.length===1)
       ?folder.batches.filter(item=>folderOpen(`batch:${item.id}`)):[]);
   }),[baseFolders,folderOpen]);
-  const {details,retry}=useOutboundBatchDetails(reasonCategory?conclusionBatches:openBatches,view==="tasks",protocol);
+  const {details,retry,loadBatch}=useOutboundBatchDetails(reasonCategory?conclusionBatches:openBatches,view==="tasks",protocol);
   const reasonStats=useMemo(()=>reasonCategory?outboundConclusionReasons(conclusionBatches,details,reasonCategory):null,[conclusionBatches,details,reasonCategory]);
   const visibleBatches=reasonCategory&&reasonFilter
     ? conclusionBatches.filter(item=>batchMatchesReason(item,details[item.id],reasonCategory,reasonFilter))
@@ -1106,8 +1119,11 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
         <label className="outbound-company-filter">{t("起始日期")}<input type="date" value={startDate} aria-invalid={invalidDateRange} onChange={event=>changeDateRange({...dateRange,startDate:event.target.value})}/></label>
         <label className="outbound-company-filter">{t("结束日期")}<input type="date" value={endDate} aria-invalid={invalidDateRange} onChange={event=>changeDateRange({...dateRange,endDate:event.target.value})}/></label>
       </div>}
-      {uploadDateProgress!==undefined&&!invalidDateRange&&<OutboundUploadDateProgressTable days={dailyProgress}
-        onSelect={date=>changeDateRange({startDate:date,endDate:date,enabled:true})}/>}
+      {!invalidDateRange&&<div className="outbound-quality-comparisons">
+        {uploadDateProgress!==undefined&&<OutboundUploadDateProgressTable days={dailyProgress}
+          onSelect={date=>changeDateRange({startDate:date,endDate:date,enabled:true})}/>}
+        {(uploadDateProgress!==undefined||companyComparison.length>0)&&<OutboundCompanyProgressTable companies={companyComparison}/>}
+      </div>}
     </div>
     {tr(error&&<div className="outbound-error" role="alert">{tr(error)}</div>)}
     {tr(notice&&<div className="outbound-notice" role="status">{tr(notice)}</div>)}
@@ -1141,8 +1157,8 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
               {unconfirmed[item.id] ? <button className="button button-secondary" disabled={disabled} onClick={()=>void taskAction(item,"verify")}>{pending==="verify" && <LoaderCircle size={16} className="spin"/>}{t("核对结果")}</button> :
                 item.claim===currentUser.username ? <>
                   <button className="button button-secondary" disabled={disabled} onClick={()=>void taskAction(item,"release")}>{pending==="release" && <LoaderCircle size={16} className="spin"/>}{t("释放批次")}</button>
-                  <button className="button button-primary" disabled={disabled||!onOpenReview||(!item.total&&!item.recoverableExclusionCount)} onClick={()=>void taskAction(item,"open")}>{pending==="open" && <LoaderCircle size={16} className="spin"/>}{t("打开审核")}</button>
-                </> : !item.claim && <button className="button button-primary" disabled={disabled||!onOpenReview||(!item.total&&!item.recoverableExclusionCount)} onClick={()=>void taskAction(item,"claim")}>{pending==="claim" && <LoaderCircle size={16} className="spin"/>}{t("领取并打开")}</button>}
+                  <button className="button button-primary" aria-label={t("打开审核")} disabled={disabled||!onOpenReview||(!item.total&&!item.recoverableExclusionCount)} onClick={()=>void taskAction(item,"open")}>{pending==="open" && <LoaderCircle size={16} className="spin"/>}{t(pending==="open"?"正在打开审核…":"打开审核")}</button>
+                </> : !item.claim && <button className="button button-primary" aria-label={t("领取并打开")} disabled={disabled||!onOpenReview||(!item.total&&!item.recoverableExclusionCount)} onClick={()=>void taskAction(item,"claim")}>{pending==="claim" && <LoaderCircle size={16} className="spin"/>}{t(pending==="claim"?"正在领取…":"领取并打开")}</button>}
             </div>
             {feedback && <p className={feedback.error ? "outbound-task-error" : "outbound-task-feedback"} role={feedback.error ? "alert" : "status"}>{tr(feedback.message)}</p>}
           </div>

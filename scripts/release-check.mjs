@@ -239,6 +239,11 @@ async function verifyVersions() {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
     throw new Error(`application version is not valid semver: ${version}`);
   }
+  const [major, minor, patch] = version.split("-", 1)[0].split(".").map(Number);
+  if (patch > 9) {
+    const nextMinor = minor + Math.floor(patch / 10);
+    throw new Error(`application patch must be 0–9; use ${major}.${nextMinor}.${patch % 10} instead of ${version}`);
+  }
   const windowTitle = verifyApplicationTitle(tauriConfig, version);
   return { version, files: versions, windowTitle };
 }

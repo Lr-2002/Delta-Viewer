@@ -203,9 +203,13 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
       }
     }
     await companyFolders.first().waitFor();
+    const starFolder=companyFolders.and(page.getByRole('button',{name:'星矩',exact:true}));
+    assert.equal(await starFolder.locator('small').textContent(),'3 批 · 6 条');
     assert.equal(await dateFolders.count(),0,'the overview starts at company level');
     assert.equal(await page.evaluate(()=>window.fixtureCalls.some(call=>call.datasetId)),false);
     await expandFolders();
+    const datedFolder=dateFolders.and(page.getByRole('button',{name:'2026-11-22',exact:true}));
+    assert.deepEqual(await datedFolder.locator('small').allTextContents(),['1 批 · 2 条','1 批 · 2 条']);
     const firstBatch=directory.getByRole('button',{name:'星炬 11.8 幼儿园',exact:true});
     await firstBatch.click();
     const recordingRows=directory.getByRole('list',{name:'录制列表',exact:true});
@@ -232,6 +236,14 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     assert.equal(await page.getByText('已审有效率 50%',{exact:true}).count(),1);
     const uploadDate=page.getByRole('combobox',{name:'上传日期',exact:true});
     const datedTasks=page.locator('.outbound-task-list article');
+    await page.getByText('公司质量对比',{exact:true}).click();
+    const companyQuality=page.getByRole('region',{name:'公司质量对比'});
+    const companyCounts=(name)=>companyQuality.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})}).getByRole('cell').allTextContents();
+    assert.deepEqual(await companyCounts('星矩'),['','6','2','1','0','1','4','50%']);
+    assert.deepEqual(await companyCounts('石家庄'),['','2','0','0','0','0','2','—']);
+    await company.selectOption('sjz');
+    assert.deepEqual(await companyCounts('星矩'),['','6','2','1','0','1','4','50%']);
+    await company.selectOption('');
     await page.getByText('每日质量对比',{exact:true}).click();
     const comparison=page.getByRole('region',{name:'每日质量对比'});
     assert.deepEqual(await comparison.getByRole('row').nth(1).getByRole('cell').allTextContents(),['2','2','1','0','1','0','50%']);
@@ -258,6 +270,10 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     assert.equal(await total.getAttribute('aria-valuetext'),'2 / 6');
     await company.selectOption('star');
     assert.equal(await datedTasks.count(),2);
+    await page.getByText('公司质量对比',{exact:true}).click();
+    assert.deepEqual(await companyCounts('星矩'),['','4','2','1','0','1','2','50%']);
+    assert.deepEqual(await companyCounts('石家庄'),['','2','0','0','0','0','2','—']);
+    await page.getByText('每日质量对比',{exact:true}).click();
     assert.equal(await total.getAttribute('aria-valuetext'),'2 / 4');
     await page.reload();
     await start.waitFor();
@@ -1173,7 +1189,10 @@ test('independent batches remain interactive; latest navigation and session prot
         if(command!=='outbound_review_call')throw Error(command);window.calls.push(structuredClone(input));
         if(window.legacy&&(input.summary||input.datasetId&&input.action==='list'||input.compact))throw Error('OUTBOUND_REQUEST_INVALID');
         if(window.failNext===input.action){window.failNext=null;throw Error('OUTBOUND_USER_CENTER_TIMEOUT');}
-        if(input.action==='list')return {batches:structuredClone(window.rows.filter(row=>!input.datasetId||row.id===input.datasetId)),reasonOptions:[]};
+        if(input.action==='list'){
+          if(input.datasetId&&window.blockDetail===input.datasetId)await new Promise(resolve=>window.finishDetail=resolve);
+          return {batches:structuredClone(window.rows.filter(row=>!input.datasetId||row.id===input.datasetId)),reasonOptions:[]};
+        }
         if(window.holds[input.datasetId])await new Promise(resolve=>window.resolvers[input.datasetId]=resolve);
         const row=window.rows.find(row=>row.id===input.datasetId);
         if(row.version!==input.version)throw Error('OUTBOUND_VERSION_CONFLICT');
@@ -1196,8 +1215,14 @@ test('independent batches remain interactive; latest navigation and session prot
     await page.evaluate(()=>{window.holds.a=false;window.resolvers.a();});
     await row('a').getByText('已领取，可打开审核。',{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>window.openedIds),['c'],'late first claim cannot replace latest opened batch');
-    await page.evaluate(()=>{window.holdNavigation='a';});
-    await row('a').getByRole('button',{name:'打开审核'}).click();
+    await page.evaluate(()=>{window.holdNavigation='a';window.blockDetail='a';});
+    await row('a').getByRole('button',{name:'批次 a',exact:true}).click();
+    await page.waitForFunction(()=>Boolean(window.finishDetail));
+    await row('a').getByRole('button',{name:'打开审核',exact:true}).click();
+    await row('a').getByText('正在打开审核…').waitFor();
+    assert.equal(await page.evaluate(()=>window.calls.filter(call=>call.action==='list'&&call.datasetId==='a').length),1,
+      'opening while the folder detail is loading shares that active request');
+    await page.evaluate(()=>{window.blockDetail=null;window.finishDetail();});
     await page.waitForFunction(()=>Boolean(window.finishNavigation));
     await row('c').getByRole('button',{name:'打开审核'}).click();
     await page.waitForFunction(()=>window.openedIds.length===2);

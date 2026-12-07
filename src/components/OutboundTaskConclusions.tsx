@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import {Film} from "lucide-react";
 import {t, tr} from "../lib/i18n";
 import {listOutboundBatches, outboundError, type OutboundBatch, type OutboundDecisionValue, type OutboundProtocol, type OutboundRecording} from "../lib/outbound-review";
@@ -61,26 +61,32 @@ export function batchMatchesReason(batch: OutboundBatch, details: BatchDetails |
 
 export function useOutboundBatchDetails(batches: OutboundBatch[], active: boolean, protocol: OutboundProtocol) {
   const [details, setDetails] = useState<Record<string, BatchDetails>>({});
-  const inFlight = useRef(new Set<string>());
+  const inFlight = useRef(new Map<string, Promise<OutboundBatch>>());
+  const loadBatch = useCallback((batch: OutboundBatch) => {
+    const key = batchKey(batch), requests = inFlight.current;
+    const pending = requests.get(key);
+    if (pending) return pending;
+    const request = listOutboundBatches(batch.id, protocol).then(result => {
+      const detail = result.batches.find(item => item.id === batch.id);
+      if (!detail) throw Error("OUTBOUND_BATCH_NOT_FOUND");
+      return detail;
+    }).finally(() => requests.delete(key));
+    requests.set(key, request);
+    return request;
+  }, [protocol]);
   useEffect(() => {
     if (!active) return;
     const requests = inFlight.current;
     for (const batch of batches) {
       if (requests.size >= 3) break;
       const key = batchKey(batch);
-      if (!batch.total || batch.recordings.length || details[batch.id]?.key === key || requests.has(batch.id)) continue;
-      requests.add(batch.id);
-      void listOutboundBatches(batch.id, protocol).then(result => {
-        const detail = result.batches.find(item => item.id === batch.id);
-        if (!detail) throw Error("OUTBOUND_BATCH_NOT_FOUND");
-        return {key, recordings: detail.recordings.map(({id, name, decision}) => ({id, name, decision}))};
-      }).catch(cause => ({key, recordings: [], error: outboundError(cause)}))
-        .then(result => {
-          requests.delete(batch.id);
-          setDetails(previous => ({...previous, [batch.id]: result}));
-        });
+      if (!batch.total || batch.recordings.length || details[batch.id]?.key === key || requests.has(key)) continue;
+      void loadBatch(batch).then(detail => ({
+        key, recordings: detail.recordings.map(({id, name, decision}) => ({id, name, decision})),
+      })).catch(cause => ({key, recordings: [], error: outboundError(cause)}))
+        .then(result => setDetails(previous => ({...previous, [batch.id]: result})));
     }
-  }, [active, batches, details, protocol]);
+  }, [active, batches, details, loadBatch]);
   function retry(id: string) {
     setDetails(previous => {
       const next = {...previous};
@@ -88,7 +94,7 @@ export function useOutboundBatchDetails(batches: OutboundBatch[], active: boolea
       return next;
     });
   }
-  return {details, retry};
+  return {details, retry, loadBatch};
 }
 
 export function OutboundBatchConclusions({batch, filter, reason, details, retry, onOpen}: {
