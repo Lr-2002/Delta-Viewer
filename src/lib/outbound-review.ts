@@ -4,7 +4,7 @@ export interface OutboundVideo { segment: number; label: string; size: number; s
 export type OutboundDecisionValue = "valid" | "invalid" | "anomalous";
 export type OutboundReviewValue = OutboundDecisionValue | "exclude-damaged" | "restore-damaged" | "set-damaged-segments";
 export interface OutboundDecision { value: OutboundDecisionValue; reason?: string; actor: string; at: string }
-export interface OutboundRecording { id: string; name: string; videos: OutboundVideo[]; decision: OutboundDecision | null; excludedParts?: number[]; cutDatasetId?: string; sourceRevision?:string; trimDescription?:string; pendingTrimOperation?:string; removedTrimParts?:number[] }
+export interface OutboundRecording { id: string; name: string; videos: OutboundVideo[]; decision: OutboundDecision | null; previewDecision?:OutboundDecision; excludedParts?: number[]; cutDatasetId?: string; sourceRevision?:string; trimDescription?:string; pendingTrimOperation?:string; removedTrimParts?:number[] }
 export interface OutboundBatch {
   reasonOptions?: string[];
   anomalousReasonOptions?: string[];
@@ -20,7 +20,7 @@ export interface OutboundBatch {
   recoverableExclusionCount?: number;
   recoverableExclusions?: Pick<OutboundRecording, "id" | "name">[];
 }
-export type OutboundReviewSelection = OutboundBatch & {pendingOnly?: boolean; initialRecordingId?: string};
+export type OutboundReviewSelection = OutboundBatch & {pendingOnly?: boolean; initialRecordingId?: string; readOnly?:boolean};
 export type OutboundProgress = {total: number; reviewed: number; valid: number; invalid: number; anomalous: number};
 export type OutboundUploadDateProgress = OutboundProgress & {uploadDate: string | null; companyId: string | null};
 export type OutboundCompany = {id: string; name: string};
@@ -126,9 +126,9 @@ export async function changeOutboundBatch(batch: OutboundBatch, action: "claim" 
   return {...result,batch:{...result.batch,recordings:result.batch.recordings.map(recording=>
     ({...recording,videos:recording.videos??videos.get(recording.id)??[]}))}};
 }
-export async function fetchOutboundVideo(batch: OutboundBatch, recording: OutboundRecording, segment: number, camera: string) {
+export async function fetchOutboundVideo(batch: OutboundBatch, recording: OutboundRecording, segment: number, camera: string, preview=false) {
   const mediaLane = Math.max(0, (OUTBOUND_CAMERAS as readonly string[]).indexOf(camera));
-  const result = await outboundCall<{ url: string }>({ action: "video-url", datasetId: batch.id, recordingId: recording.id, segment, mediaLane });
+  const result = await outboundCall<{ url: string }>({ action: "video-url", datasetId: batch.id, recordingId: recording.id, segment, mediaLane, ...(preview?{preview:true}:{}) });
   const url = new URL(result.url);
   const native = url.protocol === "http:" && url.hostname === "127.0.0.1" && Boolean(url.port)
     && /^\/outbound-media\/[a-f0-9]{64}$/.test(url.pathname);

@@ -490,14 +490,14 @@ lesson("outbound", "outbound-pending", "查看总进度并按审核结论筛选�
   f(".outbound-conclusion-filter", "按审核结论筛选", "Filter by review decision", ["选择有效、无效、异常或未审核。匹配的录制在各批次下直接展开。", "Choose Valid, Invalid, Anomalous or Unreviewed. Matching recordings appear under their batches."]),
   observe(".outbound-task-list", "查看录制和原因", "Read recording details and reasons", ["按公司、上传日期、批次展开录制。无效和异常录制会显示已保存的原因，原因筛选按数量降序排列并显示占比。", "Expand by company, upload date and batch to see recordings. Invalid and anomalous recordings show their saved reasons. The reason filter is sorted by count and shows percentages."]),
 ], { needs: outbound });
-lesson("outbound", "outbound-play", "切换录制和分段、同步播放并返回任务", "Switch recordings and parts, play in sync and return", [
+lesson("outbound", "outbound-play", "切换录制和分段、同步播放并返回本地审核", "Switch recordings and parts, play in sync and return to local review", [
   c(".outbound-recordings button:not(:disabled)", "选择测试录制", "Select a test recording"),
   observe(".outbound-time", "连续录制时间轴", "Continuous recording timeline", ["各 MP4 分段已合成一条时间轴，播放会自动衔接；拖动可跨段定位，时长未读完时先等待确认。", "MP4 parts share one timeline and advance automatically. Seek across parts after the total duration is available."]),
   on("全局播放", "Global playback"), on("暂停", "Pause"),
   d(".outbound-transport input[type=range]", "视频播放位置", "Video position"),
   f(".outbound-transport select", "播放速度", "Playback speed"),
   c(".outbound-transport .icon-button", "切换主相机声音", "Toggle main camera audio"),
-  on("返回任务中心", "Return to Task Center"),
+  on("返回本地任务审核", "Back to local task review"),
 ], { needs: ["进入已领取的外发测试批次并打开含两段以上、各路就绪的录制。", "Open a claimed outbound test recording with at least two parts and ready videos."] });
 lesson("outbound", "outbound-picture", "切换铺满 / 完整画面并放大", "Switch fit mode, zoom and exit fullscreen", [
   c(".outbound-fit", "完整画面 / 铺满画面", "Fit entire frame / Fill frame"),

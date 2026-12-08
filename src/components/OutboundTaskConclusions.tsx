@@ -97,9 +97,9 @@ export function useOutboundBatchDetails(batches: OutboundBatch[], active: boolea
   return {details, retry, loadBatch};
 }
 
-export function OutboundBatchConclusions({batch, filter, reason, details, retry, onOpen}: {
+export function OutboundBatchConclusions({batch, filter, reason, details, retry, onOpen, readOnly}: {
   batch: OutboundBatch; filter: ConclusionFilter; reason: string; details?: BatchDetails;
-  retry: () => void; onOpen?: (recordingId: string) => void;
+  retry: () => void; onOpen?: (recordingId: string) => void; readOnly?:boolean;
 }) {
   const result = currentDetails(batch, details);
   if (!batch.recordings.length && result?.error) return <div className="outbound-conclusion-status">
@@ -118,7 +118,8 @@ export function OutboundBatchConclusions({batch, filter, reason, details, retry,
       const status = item.decision?.value ?? (reviewedElsewhere.has(item.id) ? null : "pending");
       return <li key={item.id}>
         {onOpen ? <button type="button" className="outbound-directory-recording" onClick={() => onOpen(item.id)}
-          aria-label={t("打开录制 {0}", [name])}><Film size={15} aria-hidden="true"/><span>{name}</span></button>
+          aria-label={t(readOnly?"预览录制 {0}":"打开录制 {0}", [name])}><Film size={15} aria-hidden="true"/><span>{name}</span>
+          {readOnly&&<span className="outbound-recording-preview-label">{t("预览")}</span>}</button>
           : <span className="outbound-directory-recording"><Film size={15} aria-hidden="true"/><span>{name}</span></span>}
         <span className={`outbound-recording-status ${status ?? ""}`}>{t(status ? conclusions[status] : "已在其他批次审核")}</span>
         {(status === "invalid" || status === "anomalous") && <p>{t("原因：{0}", [tr(savedReason(item) || t("未填写原因"))])}</p>}

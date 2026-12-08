@@ -226,6 +226,7 @@
 }
 .outbound-directory-recording svg { color: var(--queue-muted); }
 button.outbound-directory-recording:hover { text-decoration: underline; }
+.outbound-directory-recording .outbound-recording-preview-label { flex: none; color: var(--queue-muted); font-size: 11px; }
 .outbound-recording-status {
   justify-self: end;
   padding: 2px 7px;
@@ -349,6 +350,10 @@ button.outbound-directory-recording:hover { text-decoration: underline; }
 .outbound-transport select { min-height: 28px; font-size: 11px; padding: 3px 5px; background: #fff; }
 .is-workspace .outbound-decision { flex-shrink: 0; gap: 8px; min-height: 58px; padding-top: 12px; }
 .outbound-decision > span { font-size: 11px; line-height: 1.6; }
+.outbound-preview-status { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 0; font-size: 12px; }
+.outbound-preview-status > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.outbound-preview-status dt { flex: none; color: var(--muted); }
+.outbound-preview-status dd { margin: 0; overflow-wrap: anywhere; }
 .outbound-decision .button { min-width: 106px; min-height: 36px; gap: 7px; border-radius: 6px; font-size: 12px; }
 .outbound-decision .outbound-valid-button { background: #303238; border-color: #303238; color: #fff; }
 .outbound-decision .outbound-invalid-button { background: #fff; border-color: #dedee3 !important; color: #52525b !important; }

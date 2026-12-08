@@ -892,7 +892,7 @@ function App() {
   }, [busy, queuedEpisodeRoot, scan, skippedEpisodeRoots]);
 
   useEffect(() => {
-    if (managerSection !== "data" || !data || authStatus?.workspaceMode !== "managed" || !authStatus.currentUser) return;
+    if (managerSection !== "data" || outboundBatch || !data || authStatus?.workspaceMode !== "managed" || !authStatus.currentUser) return;
     const taskId = selectedTaskId ?? annotation?.taskId ?? "";
     const trajectoryCode = annotation?.trajectoryCode ?? "";
     void recordAnnotationAudit({ taskId, trajectoryCode, action: "annotation_started", occurredAtMs: Date.now() })
@@ -900,7 +900,7 @@ function App() {
     return () => {
       void recordAnnotationAudit({ taskId, trajectoryCode, action: "annotation_ended", occurredAtMs: Date.now() });
     };
-  }, [data?.summary.root, authStatus?.workspaceMode, authStatus?.currentUser?.username, managerSection]);
+  }, [data?.summary.root, authStatus?.workspaceMode, authStatus?.currentUser?.username, managerSection, outboundBatch]);
 
   useEffect(() => {
     if (!playing || !data) return;
@@ -2089,9 +2089,9 @@ function App() {
     return configureReviewAudit(user.username, isOfflineWorkspace ? "offline-local-v1" : authStatus?.userCenter.serviceId ?? "demo", isOfflineWorkspace);
   }, [authStatus?.currentUser?.username, authStatus?.userCenter.serviceId, isOfflineWorkspace]);
   useEffect(() => {
-    if (managementMode || managerSection !== "data" || !data || !authStatus?.currentUser || authStatus.currentUser.role === "admin") return;
+    if (managementMode || managerSection !== "data" || outboundBatch || !data || !authStatus?.currentUser || authStatus.currentUser.role === "admin") return;
     return beginReviewAudit(data.summary.root, data.summary.name);
-  }, [data?.summary.root, authStatus?.currentUser?.username, managementMode, managerSection]);
+  }, [data?.summary.root, authStatus?.currentUser?.username, managementMode, managerSection, outboundBatch]);
   useEffect(() => observeReviewInteractions(), []);
   useEffect(() => { updateReviewFrame(currentFrame); }, [currentFrame]);
   useEffect(() => { recordReviewInteraction(playing ? "play" : "pause", { frameTo: currentFrame }); }, [playing]);
@@ -2197,11 +2197,19 @@ function App() {
     const resumeAudit=await pauseAndPersistReviewAudit({onlyPending:true});
     try{
       if(!isCurrent())return;
-      endReviewAudit();resetLoadedData();setQueuedEpisodeRoot(null);
+      endReviewAudit();
+      if (machinePreviewRange) exitMachinePreview();
+      setPlaying(false);
+      setQueuedEpisodeRoot(null);
       sourceNavigationVersion.current+=1;setPendingSourceRestore(null);
       setOutboundBatch(batch);setManagerSection("data");setManagerAdminHome(true);setManagementMode(false);
       setPersonalTaskOpen(false);setHistoryOpen(false);setError("");setNotice("");
     }finally{resumeAudit();}
+  }
+  function returnToLocalReview() {
+    setPersonalTaskOpen(false);
+    setOutboundBatch(null);
+    setView("proofread");
   }
   async function navigateManager(next: ManagerSection) {
     if (managerNavigationLock.current) return;
@@ -2434,8 +2442,8 @@ function App() {
       {tr(managerNavigationError && <div className="alert-banner alert-error" role="alert"><CircleAlert size={17}/><span>{tr(managerNavigationError)}</span><button className="text-button" onClick={()=>setManagerNavigationError("")}>{t("关闭")}</button></div>)}
       <ManagerWorkspace key={`${workspaceMode}:${currentUser?.username ?? "local"}:${authStatus.userCenter.serviceId ?? "local"}`}
         section={managerSection} navigationRevision={managerNavigationRevision} busy={busy} beginOperation={beginManagerOperation} onNavigate={next => void navigateManager(next)} />
-      {managerSection==="data"&&outboundBatch&&currentUser&&!showManagement&&<OutboundReviewTasks key={`${authStatus.userCenter.serviceId}:${currentUser.username}:${outboundBatch.id}`} currentUser={currentUser} reasonPreferenceOwner={shortcutOwner} initialBatch={outboundBatch} view="workspace" workspaceBusy={busy} suspended={personalTaskOpen} onReturnToTasks={()=>setPersonalTaskOpen(true)}/>}
-      <div className={`workspace${sidebarCollapsed ? " sidebar-is-collapsed" : ""}`} hidden={managerSection !== "data"||!!outboundBatch} inert={managerSection !== "data"||!!outboundBatch}>
+      {managerSection==="data"&&outboundBatch&&currentUser&&!showManagement&&<OutboundReviewTasks key={`${authStatus.userCenter.serviceId}:${currentUser.username}:${outboundBatch.id}:${outboundBatch.readOnly?"preview":"review"}`} currentUser={currentUser} reasonPreferenceOwner={shortcutOwner} initialBatch={outboundBatch} view="workspace" workspaceBusy={busy} suspended={personalTaskOpen} onReturnToTasks={()=>setPersonalTaskOpen(true)} onReturnToLocalReview={returnToLocalReview}/>}
+      {!outboundBatch && <div className={`workspace${sidebarCollapsed ? " sidebar-is-collapsed" : ""}`} hidden={managerSection !== "data"} inert={managerSection !== "data"}>
         <aside className="sidebar" style={{ "--sidebar-scale": sidebarScale } as CSSProperties}>
           <div className="sidebar-heading">
             <div>
@@ -2737,7 +2745,7 @@ function App() {
             />
           )}
         </main>
-      </div>
+      </div>}
     </div>
     </ShortcutProvider>
   );

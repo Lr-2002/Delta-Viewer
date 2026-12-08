@@ -25,7 +25,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
           import {LanguageToggle} from '/src/components/LanguageToggle.tsx';
           import '/src/components/task-center.css'; import '/src/styles.css';
           function Harness(){const [batch,setBatch]=React.useState(null);return batch
-            ? React.createElement('main',{'aria-label':'数据主工作区'},React.createElement(OutboundReviewTasks,{currentUser:{username:'reviewer1',displayName:'审核员',role:'operator'},view:'workspace',initialBatch:batch,onReturnToTasks:()=>setBatch(null)}))
+            ? React.createElement('main',{'aria-label':'数据主工作区'},React.createElement(OutboundReviewTasks,{currentUser:{username:'reviewer1',displayName:'审核员',role:'operator'},view:'workspace',initialBatch:batch,onReturnToTasks:()=>setBatch(null),onReturnToLocalReview:()=>setBatch(null)}))
             : React.createElement('section',{className:'task-center task-center-cloud',style:{margin:'20px auto'}},React.createElement(OutboundReviewTasks,{currentUser:{username:'reviewer1',displayName:'审核员',role:'operator'},onOpenReview:async value=>setBatch(value)}));}
           createRoot(document.getElementById('root')).render(React.createElement(React.Fragment,null,React.createElement(LanguageToggle),React.createElement('header',{className:'topbar'},React.createElement('div',{className:'topbar-actions'})),React.createElement(Harness)));
         </script></body></html>`));
@@ -1041,28 +1041,78 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByLabel('确认密码',{exact:true}).fill('fixture-pass-1234');
     await page.getByRole('button',{name:'创建并登录',exact:true}).click();
     await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'数据工作区',exact:true}).click();
+    const local=page.locator('.workspace');
+    await local.getByRole('heading',{name:'多路回放',exact:true}).waitFor();
+    const updateNotice=page.getByRole('button',{name:'知道了',exact:true});
+    await updateNotice.waitFor({state:'visible',timeout:5000});await updateNotice.click();
+    const localRecording=await local.locator('.loaded-label').textContent();
+    const localClock=local.locator('.frame-counter');
+    const initialFrame=await localClock.textContent();
+    await local.getByRole('button',{name:'下一帧',exact:true}).click();
+    await page.waitForFunction(previous=>document.querySelector('.workspace .frame-counter')?.textContent!==previous,initialFrame);
+    const localFrame=await localClock.textContent();
     await page.getByRole('button',{name:'任务中心',exact:true}).click();
     const tasks=page.getByRole('dialog',{name:'任务中心',exact:true});
     await tasks.getByRole('button',{name:'外发审核',exact:true}).click();
     assert.equal(await tasks.locator('video').count(),0);
+    const workspace=page.getByRole('region',{name:'外发审核工作区',exact:true});
+    await tasks.getByRole('button',{name:'星炬 11.8 幼儿园',exact:true}).click();
+    await tasks.getByRole('button',{name:'预览录制 录制 001',exact:true}).click();
+    await workspace.getByText('只读预览',{exact:true}).waitFor();
+    await workspace.locator('.outbound-preview-status').getByText('未领取',{exact:true}).waitFor();
+    await workspace.locator('.outbound-preview-status').getByText('未审核',{exact:true}).waitFor();
+    await page.waitForFunction(()=>new Set(window.fixtureCalls
+      .filter(call=>call.action==='video-url'&&call.preview===true&&call.recordingId==='upload_fixture_001')
+      .map(call=>call.segment)).size===7);
+    assert.equal(await workspace.getByRole('button',{name:'有效数据',exact:true}).count(),0);
+    assert.equal(await workspace.getByRole('button',{name:'视频剪切',exact:true}).count(),0);
+    await workspace.getByRole('button',{name:'返回本地任务审核',exact:true}).click();
+    await workspace.waitFor({state:'detached'});
+    await page.evaluate(()=>{
+      window.fixtureBeforePreview=structuredClone(window.fixtureBatch);
+      Object.assign(window.fixtureBatch,{claim:'reviewer2',claimDisplayName:'审核员二',version:1,reviewed:1,invalid:1});
+      window.fixtureBatch.recordings[1].decision={value:'invalid',reason:'数据缺失',actor:'reviewer2',at:'2026-12-08T00:00:00Z'};
+    });
+    await page.getByRole('button',{name:'任务中心',exact:true}).click();
+    await tasks.getByRole('button',{name:'外发审核',exact:true}).click();
+    await tasks.getByRole('button',{name:'星炬 11.8 幼儿园',exact:true}).click();
+    await tasks.getByRole('button',{name:'预览录制 录制 002',exact:true}).click();
+    const previewStatus=workspace.locator('.outbound-preview-status');
+    await previewStatus.getByText('审核员二@reviewer2',{exact:true}).waitFor();
+    await previewStatus.getByText('无效',{exact:true}).waitFor();
+    await previewStatus.getByText('数据缺失',{exact:true}).waitFor();
+    await page.waitForFunction(()=>[...document.querySelectorAll('.outbound-review.is-workspace video')].filter(video=>video.readyState>=3).length===7);
+    assert.equal(await workspace.getByRole('button',{name:'释放批次',exact:true}).count(),0);
+    assert.deepEqual(await page.evaluate(()=>window.fixtureCalls.filter(call=>['claim','release','decide','trim'].includes(call.action))),[]);
+    await workspace.getByRole('button',{name:'返回本地任务审核',exact:true}).click();
+    await workspace.waitFor({state:'detached'});
+    await page.evaluate(()=>{window.fixtureBatch=window.fixtureBeforePreview;});
+    await page.getByRole('button',{name:'任务中心',exact:true}).click();
+    await tasks.getByRole('button',{name:'外发审核',exact:true}).click();
     await tasks.getByRole('button',{name:'领取并打开',exact:true}).click();
-    const workspace=page.getByRole('region',{name:'外发审核工作区',exact:true});await workspace.waitFor();
+    await workspace.waitFor();
     await page.waitForFunction(()=>document.querySelectorAll('.outbound-review.is-workspace video').length===7);
     assert.equal(await tasks.count(),0,'actual task center closes after opening');
     assert.equal(await page.locator('.workspace').isVisible(),false,'local review is not shown under the outbound workspace');
     assert.equal(await workspace.locator('canvas').count(),0);
-    const updateNotice=page.getByRole('button',{name:'知道了',exact:true});
-    await updateNotice.waitFor({state:'visible',timeout:5000});await updateNotice.click();
     for(const viewport of [{width:1440,height:920},{width:960,height:680},{width:390,height:844}]){
       await page.setViewportSize(viewport);
       await workspace.getByRole('button',{name:'有效数据',exact:true}).scrollIntoViewIfNeeded();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(process.env.OUTBOUND_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.OUTBOUND_SCREENSHOT_DIR,`actual-app-${viewport.width}.png`)});
     }
-    await workspace.getByRole('button',{name:'返回任务中心',exact:true}).click();await tasks.waitFor();
+    const releaseCount=await page.evaluate(()=>window.fixtureCalls.filter(call=>call.action==='release').length);
+    await workspace.getByRole('button',{name:'返回本地任务审核',exact:true}).click();
+    await workspace.waitFor({state:'detached'});
+    await local.getByRole('heading',{name:'多路回放',exact:true}).waitFor();
+    assert.equal(await local.locator('.loaded-label').textContent(),localRecording);
+    assert.equal(await localClock.textContent(),localFrame);
+    assert.equal(await tasks.count(),0);
+    assert.equal(await page.evaluate(()=>window.fixtureCalls.filter(call=>call.action==='release').length),releaseCount);
+    await page.getByRole('button',{name:'任务中心',exact:true}).click();
+    await tasks.getByRole('button',{name:'外发审核',exact:true}).click();
     await tasks.getByRole('button',{name:'打开审核',exact:true}).waitFor();
     assert.equal(await tasks.getByRole('button',{name:'打开审核',exact:true}).count(),1);
-    assert.equal(await workspace.locator('video').evaluateAll(videos=>videos.every(video=>video.paused)),true);
     await tasks.getByRole('button',{name:'星炬 11.8 幼儿园',exact:true}).click();
     await tasks.getByRole('button',{name:'打开录制 录制 002',exact:true}).click();await workspace.waitFor();
     await workspace.getByRole('button',{name:/^录制 002 /}).and(workspace.locator('[aria-pressed=true]')).waitFor();

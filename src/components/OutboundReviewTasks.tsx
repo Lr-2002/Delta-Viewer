@@ -15,8 +15,8 @@ import {addOutboundProgress, emptyOutboundProgress, outboundValidRate, OutboundC
 import {groupOutboundTasks, OutboundFolderButton, OutboundTaskDirectory} from "./OutboundTaskDirectory";
 import "./outbound-review.css";
 
-interface Props {reasonPreferenceOwner?:string;currentUser:UserIdentity;workspaceBusy?:boolean;view?:"tasks"|"workspace";initialBatch?:OutboundReviewSelection;onOpenReview?:(batch:OutboundReviewSelection,isCurrent?:()=>boolean)=>Promise<void>;onReturnToTasks?:()=>void;suspended?:boolean}
-type TaskAction="claim"|"release"|"open"|"verify";
+interface Props {reasonPreferenceOwner?:string;currentUser:UserIdentity;workspaceBusy?:boolean;view?:"tasks"|"workspace";initialBatch?:OutboundReviewSelection;onOpenReview?:(batch:OutboundReviewSelection,isCurrent?:()=>boolean)=>Promise<void>;onReturnToTasks?:()=>void;onReturnToLocalReview?:()=>void;suspended?:boolean}
+type TaskAction="claim"|"release"|"open"|"preview"|"verify";
 type TaskFeedback={error:boolean;message:string};
 type TimelineState={recordingId:string;source?:OutboundRecording["videos"];durations:Record<number,number>;failed:Record<number,string>;probeFailed:Record<number,string>;firstPlayablePart?:number};
 type TicketResult={url:string;duration?:number;requestedAt?:number};
@@ -73,6 +73,20 @@ function QueueProgress({progress}: {progress:OutboundProgress}) {
 
 function PendingFilter({enabled,onToggle,disabled}: {enabled:boolean;onToggle:()=>void;disabled?:boolean}) {
   return <button type="button" className="button button-secondary outbound-pending-filter" aria-pressed={enabled} onClick={onToggle} disabled={disabled}><ListFilter size={15} aria-hidden="true"/>{t("未审核")}</button>;
+}
+
+function OutboundPreviewStatus({batch,recording,reviewedElsewhere}:{
+  batch:OutboundBatch;recording:OutboundRecording;reviewedElsewhere?:boolean
+}){
+  const decision=recording.decision??recording.previewDecision;
+  const result=decision?.value==="valid"?"有效":decision?.value==="invalid"?"无效":
+    decision?.value==="anomalous"?"异常":reviewedElsewhere?"已在其他批次审核":"未审核";
+  const name=batch.claimDisplayName?.trim()||"";
+  return <dl className="outbound-preview-status">
+    <div><dt>{t("领取人")}</dt><dd>{batch.claim?`${name}@${batch.claim}`:t("未领取")}</dd></div>
+    <div><dt>{t("审核结论")}</dt><dd><strong className={`outbound-recording-status ${decision?.value??""}`}>{t(result)}</strong></dd></div>
+    {decision?.reason&&<div><dt>{t("原因")}</dt><dd>{reasonLabel(decision.reason)}</dd></div>}
+  </dl>;
 }
 
 // Playback publishes its clock frequently. The recording queue only changes
@@ -133,7 +147,7 @@ export function OutboundReviewTasks(props:Props){
   return <OutboundReviewSession key={`${currentUser.username}:${currentUser.role}:${Boolean(currentUser.canManage)}:${view}`} {...props}/>;
 }
 
-function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=false,view="tasks",initialBatch,onOpenReview,onReturnToTasks,suspended=false}:Props){
+function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=false,view="tasks",initialBatch,onOpenReview,onReturnToTasks,onReturnToLocalReview,suspended=false}:Props){
   useLanguage();
   const shortcutBindings=useShortcuts();
   const frameSteps=useRef(new Map<string,number|null>());
@@ -248,7 +262,9 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const reviewedElsewhere=view==="workspace" ? initialBatch?.reviewedElsewhere : undefined;
   const visibleRecordings=useMemo(()=>pendingOnly ? batch?.recordings.filter(item=>!item.decision&&!reviewedElsewhere?.includes(item.id))??[] : batch?.recordings??[],[batch,pendingOnly,reviewedElsewhere]);
   const recording=visibleRecordings.find(value=>value.id===recordingId)??visibleRecordings[0]??null;
-  const isOwner=batch?.claim===currentUser.username;
+  const readOnly=Boolean(initialBatch?.readOnly);
+  const isOwner=!readOnly&&batch?.claim===currentUser.username;
+  const canPlay=isOwner||readOnly;
   const grouped=useMemo(()=>outboundVideoParts(recording?.videos??[]),[recording?.videos]);
   const excludedParts=recording?.excludedParts??[];
   const damageParts=[...new Set([...grouped.partNumbers,...excludedParts])].sort((a,b)=>a-b);
@@ -301,7 +317,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const warmKey=timeline.complete&&nextIndex>=0 && seam-cutAt<=Math.max(9000, speed*3000) && seam>=cutAt
     ? `${recording?.id}:${nextIndex}:${Math.round(nextPosition*1000)}` : null;
   useEffect(()=>{
-    if(!warmKey||!batch||!recording||!isOwner||suspended||clipBusy)return;
+    if(!warmKey||!batch||!recording||!canPlay||suspended||clipBusy)return;
     const files=grouped.parts[nextIndex];
     let current=true;
     const urls:Record<number,string>={};
@@ -313,7 +329,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     loader.replace(files,async file=>{
       const known=nextIndex===partIndex?activeVideoState?.urls[file.segment]:nextPartTickets.current.get(file.segment)?.url;
       if(known)return {url:known};
-      return {url:await fetchOutboundVideo(batch,recording,file.segment,file.camera),requestedAt:performance.now()};
+      return {url:await fetchOutboundVideo(batch,recording,file.segment,file.camera,readOnly),requestedAt:performance.now()};
     },(file,result)=>{
       urls[file.segment]=result.url;
       if(result.requestedAt!==undefined)owned.add(result.url);
@@ -325,7 +341,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
       // The promoted group now belongs to the normal playback URL lifecycle.
       void releaseOutboundVideos([...owned].filter(url=>!mediaUrls.current.has(url)));
     };
-  },[warmKey,batch?.id,recording?.id,recording?.videos,isOwner,suspended,clipBusy,activeVideoState?.bank]);
+  },[warmKey,batch?.id,recording?.id,recording?.videos,canPlay,suspended,clipBusy,activeVideoState?.bank]);
 
   useLayoutEffect(()=>{
     if(!deferredPlay.current||!videoState?.bank)return;
@@ -377,7 +393,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     damageTarget.recordingId===recording?.id&&damageTarget.version===batch.version);
   const wholeRecordingSelected=Boolean(damageTarget&&damageTarget.parts.length===damageParts.length);
   const frameAllowed=useRef(false);
-  frameAllowed.current=!suspended&&!workspaceBusy&&!busy&&!clipBusy&&!workspaceUnconfirmed&&!reasonDialog&&!showExcluded&&isOwner;
+  frameAllowed.current=!suspended&&!workspaceBusy&&!busy&&!clipBusy&&!workspaceUnconfirmed&&!reasonDialog&&!showExcluded&&canPlay;
   const attachPlayer=useCallback((segment:number,element:HTMLVideoElement|null,previous?:HTMLVideoElement)=>{
     if(element)players.current.set(segment,element);
     else if(players.current.get(segment)!==previous)return;
@@ -444,9 +460,9 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   useEffect(()=>{setReasonDialog(null);setDamageTarget(null);setClipIntent(false);setClip(null);setScrubbing(false);setError("");},[recordingId]);
 
   useEffect(()=>{
-    if(view==="workspace"&&recording&&isOwner&&!suspended)void openVideos(0);
+    if(view==="workspace"&&recording&&canPlay&&!suspended)void openVideos(0);
     return()=>{requestGeneration.current++;ticketLoader.cancel();playback.current?.pause();releaseVideos();};
-  },[view,batch?.id,recording?.id,recording?.videos,isOwner,suspended]);
+  },[view,batch?.id,recording?.id,recording?.videos,canPlay,suspended]);
   useEffect(()=>{if(suspended)playback.current?.pause();},[suspended]);
   const loadingFirstFrames=Boolean(activeVideoState&&partVideos.some(video=>
     activeVideoState.urls[video.segment]&&!activeVideoState.ready.includes(video.segment)&&!activeVideoState.failed[video.segment]));
@@ -526,7 +542,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   };
   stalled.current=at=>{
     const previous=recovery.current;
-    if(!recording||!isOwner||opening||busyRef.current||workspaceBusy||reasonDialog||suspended||document.hidden
+    if(!recording||!canPlay||opening||busyRef.current||workspaceBusy||reasonDialog||suspended||document.hidden
       ||previous?.recordingId===recording.id&&previous.part===partIndex&&Math.abs(previous.position-at)<5){
       setPlaybackStalled(true);return;
     }
@@ -573,7 +589,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     setReasonDialog(value);
   }
   async function act(action:"claim"|"release"|"decide",value?:OutboundReviewValue,reason?:string,reasonSource?:"one-time",restoreId?:string,selectedParts?:number[]){
-    if(!batch||busyRef.current||clipBusy||workspaceUnconfirmed)return;
+    if(readOnly||!batch||busyRef.current||clipBusy||workspaceUnconfirmed)return;
     const excluding=value==="exclude-damaged";
     const editingParts=value==="set-damaged-segments";
     const restoring=value==="restore-damaged";
@@ -689,7 +705,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     return true;
   }
   async function openVideos(nextPart=partIndex,target=0,resume=false){
-    if(!batch||!recording||!isOwner||clipBusy||recording.pendingTrimOperation)return;
+    if(!batch||!recording||!canPlay||clipBusy||recording.pendingTrimOperation)return;
     pauseBackgroundCache();
     setPlaybackStalled(false);
     const generation=++requestGeneration.current;retryPositions.current.clear();
@@ -715,7 +731,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     const settled=(file:typeof files[number])=>{if(active.has(file.segment)&&--remaining===0)setOpening(false);};
     ticketLoader.replace([...pending,...probes],async video=>{
       const requestedAt=performance.now();
-      const url=await fetchOutboundVideo(batch,recording,video.segment,video.camera);
+      const url=await fetchOutboundVideo(batch,recording,video.segment,video.camera,readOnly);
       if(generation!==requestGeneration.current){void releaseOutboundVideos([url]);throw new Error("OUTBOUND_CANCELLED");}
       mediaUrls.current.add(url);
       if(active.has(video.segment))return {url};
@@ -768,7 +784,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   }
   async function retryFailedVideos(){
     setPlaybackStalled(false);
-    if(!batch||!recording||!videoState||opening||!isOwner)return;
+    if(!batch||!recording||!videoState||opening||!canPlay)return;
     const generation=++requestGeneration.current;
     const failed=new Set(Object.keys(videoState.failed).map(Number));
     const target=players.current.get(partVideos.find(video=>video.camera===grouped.primaryCamera)?.segment??-1)?.currentTime??position;
@@ -783,7 +799,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     const current=new Set(partVideos.map(video=>video.segment));
     const probes=grouped.parts.flat().filter(video=>!current.has(video.segment)&&(!measured[video.segment]||probeFailures[video.segment]||sourceFailures[video.segment]));
     ticketLoader.replace([...files,...probes],async video=>{
-      const url=await fetchOutboundVideo(batch,recording,video.segment,video.camera);
+      const url=await fetchOutboundVideo(batch,recording,video.segment,video.camera,readOnly);
       if(generation!==requestGeneration.current){void releaseOutboundVideos([url]);throw new Error("OUTBOUND_CANCELLED");}
       mediaUrls.current.add(url);
       if(current.has(video.segment))return {url};
@@ -927,7 +943,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   useEffect(()=>{frameSteps.current.clear();},[recordingId,recording?.videos]);
   useEffect(()=>{
     const handler=(event:KeyboardEvent)=>{
-      if(view!=="workspace"||suspended||workspaceBusy||busyRef.current||clipBusy||workspaceUnconfirmed||reasonDialog||confirmingDamage||showExcluded||!isOwner||!batch||!recording||shortcutBlocked(event))return;
+      if(view!=="workspace"||suspended||workspaceBusy||busyRef.current||clipBusy||workspaceUnconfirmed||reasonDialog||confirmingDamage||showExcluded||!canPlay||!batch||!recording||shortcutBlocked(event))return;
       const action=matchShortcut(event,shortcutBindings,"outbound",["previousRecording","nextRecording","togglePlayback","previousSegment","nextSegment","previousFrame","nextFrame","rangeStart","rangeEnd","slower","faster","mute","outboundClipToggle"]);
       if(!action)return;
       event.preventDefault();
@@ -984,23 +1000,24 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     const original=action==="verify"?unconfirmed[item.id]:action;
     if(!original)return;
     const epoch=taskEpoch.current;
-    const intent=original==="claim"||original==="open"?++openIntent.current:0;
+    const intent=original==="release"?0:++openIntent.current;
     const current=()=>epoch===taskEpoch.current;
     const feedback=(message:string,error=false)=>{if(current())setTaskFeedback(previous=>({...previous,[item.id]:{message,error}}));};
     const canOpen=()=>current()&&intent===openIntent.current;
     const open=async(detail:OutboundBatch)=>{
       if(!canOpen())return;
-      if(detail.claim!==currentUser.username)throw new Error("OUTBOUND_NOT_OWNER");
+      const preview=original==="preview";
+      if(!preview&&detail.claim!==currentUser.username)throw new Error("OUTBOUND_NOT_OWNER");
       if(targetRecordingId&&!detail.recordings.some(row=>row.id===targetRecordingId))throw new Error(t("该录制已不在批次中，请刷新后重试。"));
       await onOpenReview?.({...detail,reasonOptions,anomalousReasonOptions,reviewedElsewhere:item.reviewedElsewhere,
-        pendingOnly:conclusionFilter==="pending",initialRecordingId:targetRecordingId},canOpen);
+        pendingOnly:!preview&&conclusionFilter==="pending",initialRecordingId:targetRecordingId,readOnly:preview},canOpen);
     };
     pendingTaskIds.current.add(item.id);++listGeneration.current;setLoading(false);
     setPendingTasks(previous=>({...previous,[item.id]:action}));
     setTaskFeedback(previous=>{const next={...previous};delete next[item.id];return next;});
     try{
       if(action==="verify"){await verifyTaskResult(item,original as "claim"|"release",current,feedback,open);return;}
-      if(action==="open"){
+      if(action==="open"||action==="preview"){
         const detail=item.recordings.length?item:await loadBatch(item);
         await open(detail);return;
       }
@@ -1010,10 +1027,10 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
       if(action==="claim")await open(result.batch);
     }catch(cause){
       if(!current())return;
-      if(action!=="open"&&action!=="verify"&&outboundResultUncertain(cause)){
+      if((action==="claim"||action==="release")&&outboundResultUncertain(cause)){
         setUnconfirmed(previous=>({...previous,[item.id]:action}));
         await verifyTaskResult(item,action,current,feedback,open);
-      }else feedback(outboundError(cause,action),true);
+      }else feedback(outboundError(cause,action==="preview"?"open":action),true);
     }
     finally{if(current()){pendingTaskIds.current.delete(item.id);setPendingTasks(previous=>{const next={...previous};delete next[item.id];return next;});}}
   }
@@ -1137,7 +1154,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
         const feedback = taskFeedback[item.id];
         const folderKey = `batch:${item.id}`;
         const open = folderOpen(folderKey);
-        const canOpen = item.claim===currentUser.username&&!unconfirmed[item.id]&&Boolean(onOpenReview);
+        const preview = item.claim!==currentUser.username;
         const claimantName = item.claimDisplayName?.trim() || (item.claim === currentUser.username ? currentUser.displayName : "");
         return <article className="outbound-batch-card" key={item.id} aria-busy={Boolean(pending)}>
           <div className="outbound-directory-row outbound-directory-batch">
@@ -1164,7 +1181,8 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
             {feedback && <p className={feedback.error ? "outbound-task-error" : "outbound-task-feedback"} role={feedback.error ? "alert" : "status"}>{tr(feedback.message)}</p>}
           </div>
           {open && <OutboundBatchConclusions batch={item} filter={conclusionFilter} reason={reasonFilter} details={details[item.id]}
-            retry={()=>retry(item.id)} onOpen={canOpen&&!disabled?id=>void taskAction(item,"open",id):undefined}/>}
+            retry={()=>retry(item.id)} readOnly={preview}
+            onOpen={!unconfirmed[item.id]&&onOpenReview&&!disabled?id=>void taskAction(item,preview?"preview":"open",id):undefined}/>}
         </article>;
       }}/>}
   </section>;
@@ -1173,13 +1191,13 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     {clipBusy&&<TrimSaveStatus/>}
     {tr(error&&<div className="outbound-error outbound-error-summary" role="alert">{tr(error)}</div>)}{tr(notice&&<div className="outbound-notice" role="status">{tr(notice)}</div>)}
     {loading&&!batches.length ? <div className="outbound-empty"><LoaderCircle size={18} className="spin"/>{t("正在读取交付批次…")}</div> : !batches.length ? <div className="outbound-empty">{error ? t("批次读取失败，将自动重试，也可点击刷新。") : t("暂无可审核的星矩公司批次")}</div> : <div className="outbound-layout">
-      <aside className="outbound-recording-sidebar"><header><strong>{t("录制列表")}</strong><span>{visibleRecordings.length}{" " + t("条")}</span></header><PendingFilter enabled={pendingOnly} disabled={busy||clipBusy||workspaceBusy} onToggle={()=>setPendingOnly(value=>!value)}/>{recordingList}<button className="button button-secondary" disabled={busy||clipBusy||workspaceBusy} onClick={onReturnToTasks}><ArrowLeft size={15}/>{t("返回任务中心")}</button></aside>
+      <aside className="outbound-recording-sidebar"><header><strong>{t("录制列表")}</strong><span>{visibleRecordings.length}{" " + t("条")}</span></header><PendingFilter enabled={pendingOnly} disabled={busy||clipBusy||workspaceBusy} onToggle={()=>setPendingOnly(value=>!value)}/>{recordingList}<button className="button button-secondary" disabled={busy||clipBusy||workspaceBusy} onClick={onReturnToLocalReview}><ArrowLeft size={15}/>{t("返回本地任务审核")}</button></aside>
       {batch&&<div className="outbound-detail">
         <header><div><div className="outbound-task-title"><h3>{batch.name}</h3>{!workspaceUnconfirmed && isComplete(batch) && <BatchComplete />}</div><p>{t("合格率") + " "}{batch.rate===null ? t("待统计") : t("{0}%", [Math.round(batch.rate*100)])} · {batch.reviewed}/{batch.total}{" " + t("条")}</p></div>
           <div className="outbound-batch-actions">
             {isOwner&&Boolean(batch.recoverableExclusions?.length)&&<button className="button button-secondary" type="button"
               disabled={!canChangeBatch} onClick={()=>{setError("");setShowExcluded(true);}}>{t("已排除录制（{0}）",[batch.recoverableExclusions?.length??0])}</button>}
-            {isOwner ? <button className="button button-secondary" type="button" disabled={busy||clipBusy||workspaceBusy||workspaceUnconfirmed} onClick={()=>void act("release")} title={t("释放后其他审核员可领取")}>{t("释放批次")}</button> : (!batch.claim || !isComplete(batch) || workspaceUnconfirmed) && <button className="button button-primary" type="button" disabled={busy||workspaceBusy||workspaceUnconfirmed||Boolean(batch.claim)} onClick={()=>void act("claim")}>{busy ? <LoaderCircle size={16} className="spin"/> : null}{batch.claim ? t("审核员处理中") : t("领取批次")}</button>}
+            {readOnly ? <span className="outbound-recording-status">{t("只读预览")}</span> : isOwner ? <button className="button button-secondary" type="button" disabled={busy||clipBusy||workspaceBusy||workspaceUnconfirmed} onClick={()=>void act("release")} title={t("释放后其他审核员可领取")}>{t("释放批次")}</button> : (!batch.claim || !isComplete(batch) || workspaceUnconfirmed) && <button className="button button-primary" type="button" disabled={busy||workspaceBusy||workspaceUnconfirmed||Boolean(batch.claim)} onClick={()=>void act("claim")}>{busy ? <LoaderCircle size={16} className="spin"/> : null}{batch.claim ? t("审核员处理中") : t("领取批次")}</button>}
           </div>
         </header>
         {pendingOnly&&!visibleRecordings.length ? <div className="outbound-empty">{t("当前批次没有未审核数据")}</div> : batch.recordings.length>0 ? <>
@@ -1192,8 +1210,8 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
                 aria-expanded={clipIntent} disabled={clipBusy||(!clipIntent&&!canOpenClip)} onClick={toggleClip}>
                 <Scissors size={16}/>{t("视频剪切")}
               </button>}
-              {playbackStalled&&isOwner&&<button className="button button-secondary" type="button" disabled={opening||busy||clipBusy||workspaceBusy||suspended} onClick={reconnectVideos}><RefreshCw size={16}/>{t("重连视频")}</button>}
-              {isOwner&&(!videoState||hasVideoFailures)&&<button className="button button-secondary" type="button" disabled={opening||busy||clipBusy||workspaceBusy||suspended||!recording.videos.length} onClick={()=>void (videoState?retryFailedVideos():openVideos(partIndex,position))}>{opening ? <LoaderCircle size={16} className="spin"/> : <Play size={16}/>}{!videoState?t("打开原始视频"):t("重试失败视频")}</button>}
+              {playbackStalled&&canPlay&&<button className="button button-secondary" type="button" disabled={opening||busy||clipBusy||workspaceBusy||suspended} onClick={reconnectVideos}><RefreshCw size={16}/>{t("重连视频")}</button>}
+              {canPlay&&(!videoState||hasVideoFailures)&&<button className="button button-secondary" type="button" disabled={opening||busy||clipBusy||workspaceBusy||suspended||!recording.videos.length} onClick={()=>void (videoState?retryFailedVideos():openVideos(partIndex,position))}>{opening ? <LoaderCircle size={16} className="spin"/> : <Play size={16}/>}{!videoState?t("打开原始视频"):t("重试失败视频")}</button>}
               </div>
             </div>
             {excludedParts.length>0&&<p className="outbound-playback-status" role="status">{t("已排除片段 {0}",[excludedParts.map(part=>sourceParts.indexOf(part)+1).join(t("、"))])}</p>}
@@ -1214,7 +1232,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
               </div>}
               {hasProbeFailures&&<div className="outbound-source-issues" role="status">
                 <strong>{t("后台未能确认分段时长")}</strong>
-                {isOwner&&!hasVideoFailures&&<button type="button" disabled={opening||busy||clipBusy||workspaceBusy||suspended} onClick={()=>void retryFailedVideos()}><RefreshCw size={13}/>{t("重试读取时长")}</button>}
+                {canPlay&&!hasVideoFailures&&<button type="button" disabled={opening||busy||clipBusy||workspaceBusy||suspended} onClick={()=>void retryFailedVideos()}><RefreshCw size={13}/>{t("重试读取时长")}</button>}
                 {grouped.parts.map((files,index)=>{
                   const issues=files.filter(file=>probeFailures[file.segment]);
                   if(!issues.length)return null;
@@ -1308,13 +1326,13 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
                   onChange={event=>{setHighSpeedBrowsing(event.target.checked);playback.current?.setBrowsing(event.target.checked);}}/>{t("高速浏览")}
               </label>
             </div>
-            <div className="outbound-decision"><span>{recording.decision ? t("已由 {0} 于 {1} 判为{2}{3}", [recording.decision.actor, tr(new Date(recording.decision.at).toLocaleString(localeTag(),{hour12:false})), recording.decision.value==="valid" ? t("有效") : recording.decision.value==="anomalous" ? t("异常") : t("无效"), recording.decision.reason ? t(" · {0}", [reasonLabel(recording.decision.reason)]) : ""]) +" "+t("可重新选择结论或修改原因，保存后更新统计。") : t(reviewHint)}</span>
+            <div className="outbound-decision">{readOnly ? <OutboundPreviewStatus batch={batch} recording={recording} reviewedElsewhere={reviewedElsewhere?.includes(recording.id)}/> : <><span>{recording.decision ? t("已由 {0} 于 {1} 判为{2}{3}", [recording.decision.actor, tr(new Date(recording.decision.at).toLocaleString(localeTag(),{hour12:false})), recording.decision.value==="valid" ? t("有效") : recording.decision.value==="anomalous" ? t("异常") : t("无效"), recording.decision.reason ? t(" · {0}", [reasonLabel(recording.decision.reason)]) : ""]) +" "+t("可重新选择结论或修改原因，保存后更新统计。") : t(reviewHint)}</span>
               <button className="button button-primary outbound-valid-button" type="button" disabled={!canDecide||!canMarkValid||recording.decision?.value==="valid"} aria-pressed={recording.decision?.value==="valid"} title={recording.decision ? t("将当前结论修改为有效") : undefined} onClick={()=>void act("decide","valid")}><CheckCircle2 size={16}/>{t("有效数据")}</button>
               <button className="button button-secondary outbound-anomalous-button" type="button" title={batch.decisionValues?.includes("anomalous") ? t("本条录制同时包含有效与无效内容") : t("交付服务尚不支持异常结论，请联系管理员更新服务")} disabled={!canDecide||!batch.decisionValues?.includes("anomalous")} aria-pressed={recording.decision?.value==="anomalous"} onClick={()=>chooseReason("anomalous")}><AlertTriangle size={16}/>{t("异常数据")}</button>
               <button className="button button-secondary outbound-invalid-button" type="button" disabled={!canDecide} aria-pressed={recording.decision?.value==="invalid"} onClick={()=>chooseReason("invalid")}><XCircle size={16}/>{t("无效数据")}</button>
               {batch.supportsDamageExclusion&&<button className="button button-secondary" type="button" disabled={!canDecide||cutInAnotherBatch}
                 title={t(cutInAnotherBatch?"请在最初排除片段的批次中修改选择。":batch.supportsSegmentExclusion?"选择要排除或恢复的片段":"从审核队列和交付平台统计中移除本条录制")}
-                onClick={()=>{setError("");setDamageTarget({batchId:batch.id,recordingId:recording.id,version:batch.version,parts:[...excludedParts]});}}><Film size={16}/>{batch.supportsSegmentExclusion?t("视频损坏"):t("视频损坏，排除本条")}</button>}
+                onClick={()=>{setError("");setDamageTarget({batchId:batch.id,recordingId:recording.id,version:batch.version,parts:[...excludedParts]});}}><Film size={16}/>{batch.supportsSegmentExclusion?t("视频损坏"):t("视频损坏，排除本条")}</button>}</>}
             </div>
           </section>}
         </> : <div className="outbound-empty">{t("此批次没有可审核录制")}</div>}
