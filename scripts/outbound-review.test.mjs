@@ -1189,6 +1189,7 @@ test('independent batches remain interactive; latest navigation and session prot
         if(command!=='outbound_review_call')throw Error(command);window.calls.push(structuredClone(input));
         if(window.legacy&&(input.summary||input.datasetId&&input.action==='list'||input.compact))throw Error('OUTBOUND_REQUEST_INVALID');
         if(window.failNext===input.action){window.failNext=null;throw Error('OUTBOUND_USER_CENTER_TIMEOUT');}
+        if(input.action!=='list'&&window.nextMutationError){const code=window.nextMutationError;window.nextMutationError=null;throw Error(code);}
         if(input.action==='list'){
           if(input.datasetId&&window.blockDetail===input.datasetId)await new Promise(resolve=>window.finishDetail=resolve);
           return {batches:structuredClone(window.rows.filter(row=>!input.datasetId||row.id===input.datasetId)),reasonOptions:[]};
@@ -1229,6 +1230,12 @@ test('independent batches remain interactive; latest navigation and session prot
     await page.evaluate(()=>window.finishNavigation());
     await page.waitForFunction(()=>document.querySelectorAll('article[aria-busy="true"]').length===0);
     assert.deepEqual(await page.evaluate(()=>window.openedIds),['c','c'],'save/audit wait cannot let old navigation override newer intent');
+    await page.evaluate(()=>{window.nextMutationError='OUTBOUND_WRITE_BUSY';});
+    await row('a').getByRole('button',{name:'释放批次',exact:true}).click();
+    await row('a').getByText('交付平台暂忙，释放未完成，请重试。',{exact:true}).waitFor();
+    await page.evaluate(()=>{window.nextMutationError='OUTBOUND_USER_CENTER_TIMEOUT';});
+    await row('a').getByRole('button',{name:'释放批次',exact:true}).click();
+    await row('a').getByText('已核对：批次仍由你领取，可重试释放。',{exact:true}).waitFor();
     await page.evaluate(()=>{window.holds.b=true;});
     await row('b').getByRole('button',{name:'领取并打开'}).click();
     await page.waitForFunction(()=>Boolean(window.resolvers.b));

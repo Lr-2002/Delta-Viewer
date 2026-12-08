@@ -138,7 +138,7 @@ export async function fetchOutboundVideo(batch: OutboundBatch, recording: Outbou
   return url.toString();
 }
 
-export function outboundError(reason: unknown) {
+export function outboundError(reason: unknown, action?: "claim" | "release" | "open" | "verify" | "decide") {
   const raw = String(reason);
   if(raw.includes("OUTBOUND_COMPANY_NOT_CONFIGURED"))return "外发审核尚未配置供应商，请联系管理员。";
   if(raw.includes("OUTBOUND_MEDIA_DURATION_INVALID"))return "源视频时长信息无效，不能建立连续时间轴，请联系管理员核对源文件。";
@@ -152,7 +152,11 @@ export function outboundError(reason: unknown) {
   if (raw.includes("OUTBOUND_RESPONSE_INTERRUPTED")) return "用户中心响应传输中断，请稍后重试；提交结果需重新核对。";
   if (raw.includes("OUTBOUND_NETWORK_UNAVAILABLE") || /OUTBOUND_HTTP_50[234]/.test(raw)) return "用户中心暂未取得交付服务响应。请稍后重试；若持续出现，请联系管理员检查外发审核服务。";
   if (raw.includes("OUTBOUND_BRIDGE_BUSY")) return "外发审核服务繁忙，请稍后重试。";
-  if (raw.includes("OUTBOUND_WRITE_BUSY")) return "交付平台正在写入其他记录。本次结论未提交，请稍后重试。";
+  if (raw.includes("OUTBOUND_WRITE_BUSY")) {
+    if (action === "claim") return "交付平台暂忙，领取未完成，请重试。";
+    if (action === "release") return "交付平台暂忙，释放未完成，请重试。";
+    return "交付平台正在写入其他记录。本次结论未提交，请稍后重试。";
+  }
   if (raw.includes("DATABASE_UNAVAILABLE")) return "交付平台数据库暂未响应，请刷新批次核对审核结果。";
   if (raw.includes("AUTH_REQUIRED") || raw.includes("OUTBOUND_HTTP_401")) return "登录会话已失效，请保存当前工作后重新登录。";
   if (raw.includes("OUTBOUND_ACCOUNT_CHANGED")) return "登录账号或权限已变化，请重新打开任务中心核对。";

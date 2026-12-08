@@ -637,7 +637,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
           }
         };
         await pendingWorkspaceCheck.current();
-      }else setError(outboundError(cause));
+      }else setError(outboundError(cause,action));
     }
     finally{busyRef.current=false;setBusy(false);}
   }
@@ -1013,7 +1013,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
       if(action!=="open"&&action!=="verify"&&outboundResultUncertain(cause)){
         setUnconfirmed(previous=>({...previous,[item.id]:action}));
         await verifyTaskResult(item,action,current,feedback,open);
-      }else feedback(outboundError(cause),true);
+      }else feedback(outboundError(cause,action),true);
     }
     finally{if(current()){pendingTaskIds.current.delete(item.id);setPendingTasks(previous=>{const next={...previous};delete next[item.id];return next;});}}
   }
@@ -1028,6 +1028,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
       feedback("已核对：批次已由你领取。");
       try{await open(fresh);}catch(cause){feedback("批次已领取，打开审核失败。"+outboundError(cause),true);}
     }else if(action==="release"&&!fresh.claim)feedback("已核对：批次已释放。");
+    else if(action==="release"&&fresh.claim===currentUser.username)feedback("已核对：批次仍由你领取，可重试释放。",true);
     else feedback(fresh.claim?"已核对：批次当前由其他审核员领取，请刷新查看。":"已核对：批次尚未领取，可以重新领取。",true);
   }
   async function saveReason(reason:string,remove:boolean,category:"invalid"|"anomalous"){
