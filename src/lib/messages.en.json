@@ -4529,5 +4529,13 @@
   "已取消剪切。": "Clip export canceled.",
   "无法保存剪切结果，请检查目标目录和剩余空间。": "Check the output folder and available disk space.",
   "外发审核可以按时间剪切多路视频，保存为实际的 MP4 文件并附片段描述。": "Cut outbound camera videos by time and save actual MP4 files with a clip description.",
-  "外发审核支持按播放位置分割和删除任意片段，后段自动接齐，每路导出一个连续 MP4。": "Split at the playhead and delete any clip in outbound review. The remaining clips snap together and export as one continuous MP4 per camera."
+  "外发审核支持按播放位置分割和删除任意片段，后段自动接齐，每路导出一个连续 MP4。": "Split at the playhead and delete any clip in outbound review. The remaining clips snap together and export as one continuous MP4 per camera.",
+  "正在保存审核结论…": "Saving review decision…",
+  "正在领取批次…": "Claiming batch…",
+  "正在释放批次…": "Releasing batch…",
+  "正在核对审核结果…": "Checking review result…",
+  "正在提交审核结论…": "Submitting review decision…",
+  "正在保存审核结论修改…": "Saving review decision changes…",
+  "正在保存常用原因…": "Saving common reason…",
+  "正在保存…": "Saving…"
 }

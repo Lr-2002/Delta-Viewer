@@ -146,6 +146,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
           return { reasonOptions: [...options],category:input.category };
         }
         if (input.version !== window.fixtureBatch.version) throw Error('OUTBOUND_VERSION_CONFLICT');
+        if(input.action==='decide'&&window.fixtureHoldDecision)await new Promise(resolve=>window.fixtureReleaseDecision=resolve);
         if(input.action==='decide'&&window.fixtureDecisionError)throw Error(window.fixtureDecisionError);
         window.fixtureBatch.version++;
         if (input.action === 'claim') window.fixtureBatch.claim = 'reviewer1';
@@ -594,7 +595,12 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByRole('button',{name:'无效数据',exact:true}).click();
     await page.getByRole('button',{name:'常用原因',exact:true}).click();
     await page.getByRole('button',{name:'测试数据',exact:true}).click();
+    await page.evaluate(()=>window.fixtureHoldDecision=true);
     await page.getByRole('button',{name:'保存修改',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'正在保存审核结论修改…'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'正在保存…',exact:true}).isDisabled(),true,'slow conclusion edits report progress and prevent a duplicate submit');
+    assert.equal(await page.evaluate(()=>window.fixtureCalls.filter(x=>x.action==='decide').length),editsBefore+1,'a slow edit issues exactly one mutation');
+    await page.evaluate(()=>{window.fixtureHoldDecision=false;window.fixtureReleaseDecision();});
     await page.getByRole('button',{name:'录制 001 无效',exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'录制 001 无效',exact:true}).getAttribute('aria-pressed'),'true');
     assert.deepEqual(await page.evaluate(()=>[window.fixtureBatch.valid,window.fixtureBatch.invalid,window.fixtureBatch.anomalous,window.fixtureBatch.reviewed]),[0,2,0,2]);

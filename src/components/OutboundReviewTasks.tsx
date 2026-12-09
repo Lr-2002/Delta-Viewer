@@ -192,6 +192,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const [videoState,setVideoState]=useState<VideoState|null>(null);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  const [pendingOperation,setPendingOperation]=useState<"claim"|"release"|"decide"|"verify"|"reason"|null>(null);
   const busyRef=useRef(false);
   const protocol=useMemo<OutboundProtocol>(()=>({}),[currentUser.username,currentUser.role,currentUser.canManage]);
   const [pendingTasks,setPendingTasks]=useState<Record<string,TaskAction>>({});
@@ -620,7 +621,8 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
       const next=nextBatch.recordings.find(item=>!item.decision&&(!pendingOnly||!reviewedElsewhere?.includes(item.id)));
       if(next&&(excluding||!revising))setRecordingId(next.id);
     }
-    busyRef.current=true;setBusy(true);setError("");setNotice("");
+    busyRef.current=true;setBusy(true);setPendingOperation(action);setError("");
+    setNotice(action==="decide"?"正在保存审核结论…":action==="claim"?"正在领取批次…":"正在释放批次…");
     try{
       const result=await changeOutboundBatch(batch,action,action==="decide"?targetId:undefined,value,reason,protocol,reasonSource,selectedParts);
       updateBatch(result.batch,restoring||editingParts);
@@ -655,13 +657,13 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
         await pendingWorkspaceCheck.current();
       }else setError(outboundError(cause,action));
     }
-    finally{busyRef.current=false;setBusy(false);}
+    finally{busyRef.current=false;setBusy(false);setPendingOperation(null);}
   }
   async function checkWorkspaceSubmission(){
     if(!pendingWorkspaceCheck.current||busyRef.current||workspaceBusy||suspended)return;
-    busyRef.current=true;setBusy(true);
+    busyRef.current=true;setBusy(true);setPendingOperation("verify");setNotice("正在核对审核结果…");
     try{await pendingWorkspaceCheck.current();}
-    finally{busyRef.current=false;setBusy(false);}
+    finally{busyRef.current=false;setBusy(false);setPendingOperation(null);}
   }
   function primePrepared(player: HTMLVideoElement, prepared: PreparedPlayback) {
     const { key, position: target } = prepared;
@@ -1050,11 +1052,11 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   }
   async function saveReason(reason:string,remove:boolean,category:"invalid"|"anomalous"){
     if(busyRef.current)throw new Error("正在保存，请稍后重试。");
-    busyRef.current=true;setBusy(true);
+    busyRef.current=true;setBusy(true);setPendingOperation("reason");
     try{
       const result=await saveOutboundReasonOption(reason,category,remove);
       if(category==="anomalous")setAnomalousReasonOptions(result.reasonOptions);else setReasonOptions(result.reasonOptions);
-    }finally{busyRef.current=false;setBusy(false);}
+    }finally{busyRef.current=false;setBusy(false);setPendingOperation(null);}
   }
 
   const recordingList=batch?<RecordingList recordings={visibleRecordings} selectedId={recording?.id??""} disabled={busy||clipBusy||workspaceBusy} onSelect={setRecordingId}/>:null;
@@ -1197,7 +1199,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
           <div className="outbound-batch-actions">
             {isOwner&&Boolean(batch.recoverableExclusions?.length)&&<button className="button button-secondary" type="button"
               disabled={!canChangeBatch} onClick={()=>{setError("");setShowExcluded(true);}}>{t("已排除录制（{0}）",[batch.recoverableExclusions?.length??0])}</button>}
-            {readOnly ? <span className="outbound-recording-status">{t("只读预览")}</span> : isOwner ? <button className="button button-secondary" type="button" disabled={busy||clipBusy||workspaceBusy||workspaceUnconfirmed} onClick={()=>void act("release")} title={t("释放后其他审核员可领取")}>{t("释放批次")}</button> : (!batch.claim || !isComplete(batch) || workspaceUnconfirmed) && <button className="button button-primary" type="button" disabled={busy||workspaceBusy||workspaceUnconfirmed||Boolean(batch.claim)} onClick={()=>void act("claim")}>{busy ? <LoaderCircle size={16} className="spin"/> : null}{batch.claim ? t("审核员处理中") : t("领取批次")}</button>}
+            {readOnly ? <span className="outbound-recording-status">{t("只读预览")}</span> : isOwner ? <button className="button button-secondary" type="button" disabled={busy||clipBusy||workspaceBusy||workspaceUnconfirmed} onClick={()=>void act("release")} title={t("释放后其他审核员可领取")}>{pendingOperation==="release"&&<LoaderCircle size={16} className="spin"/>}{t(pendingOperation==="release"?"正在释放批次…":"释放批次")}</button> : (!batch.claim || !isComplete(batch) || workspaceUnconfirmed) && <button className="button button-primary" type="button" disabled={busy||workspaceBusy||workspaceUnconfirmed||Boolean(batch.claim)} onClick={()=>void act("claim")}>{pendingOperation==="claim" ? <LoaderCircle size={16} className="spin"/> : null}{t(pendingOperation==="claim"?"正在领取批次…":batch.claim ? "审核员处理中" : "领取批次")}</button>}
           </div>
         </header>
         {pendingOnly&&!visibleRecordings.length ? <div className="outbound-empty">{t("当前批次没有未审核数据")}</div> : batch.recordings.length>0 ? <>
@@ -1327,7 +1329,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
               </label>
             </div>
             <div className="outbound-decision">{readOnly ? <OutboundPreviewStatus batch={batch} recording={recording} reviewedElsewhere={reviewedElsewhere?.includes(recording.id)}/> : <><span>{recording.decision ? t("已由 {0} 于 {1} 判为{2}{3}", [recording.decision.actor, tr(new Date(recording.decision.at).toLocaleString(localeTag(),{hour12:false})), recording.decision.value==="valid" ? t("有效") : recording.decision.value==="anomalous" ? t("异常") : t("无效"), recording.decision.reason ? t(" · {0}", [reasonLabel(recording.decision.reason)]) : ""]) +" "+t("可重新选择结论或修改原因，保存后更新统计。") : t(reviewHint)}</span>
-              <button className="button button-primary outbound-valid-button" type="button" disabled={!canDecide||!canMarkValid||recording.decision?.value==="valid"} aria-pressed={recording.decision?.value==="valid"} title={recording.decision ? t("将当前结论修改为有效") : undefined} onClick={()=>void act("decide","valid")}><CheckCircle2 size={16}/>{t("有效数据")}</button>
+              <button className="button button-primary outbound-valid-button" type="button" disabled={!canDecide||!canMarkValid||recording.decision?.value==="valid"} aria-pressed={recording.decision?.value==="valid"} title={recording.decision ? t("将当前结论修改为有效") : undefined} onClick={()=>void act("decide","valid")}>{pendingOperation==="decide" ? <LoaderCircle size={16} className="spin"/> : <CheckCircle2 size={16} />}{t("有效数据")}</button>
               <button className="button button-secondary outbound-anomalous-button" type="button" title={batch.decisionValues?.includes("anomalous") ? t("本条录制同时包含有效与无效内容") : t("交付服务尚不支持异常结论，请联系管理员更新服务")} disabled={!canDecide||!batch.decisionValues?.includes("anomalous")} aria-pressed={recording.decision?.value==="anomalous"} onClick={()=>chooseReason("anomalous")}><AlertTriangle size={16}/>{t("异常数据")}</button>
               <button className="button button-secondary outbound-invalid-button" type="button" disabled={!canDecide} aria-pressed={recording.decision?.value==="invalid"} onClick={()=>chooseReason("invalid")}><XCircle size={16}/>{t("无效数据")}</button>
               {batch.supportsDamageExclusion&&<button className="button button-secondary" type="button" disabled={!canDecide||cutInAnotherBatch}
@@ -1383,7 +1385,7 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
           }}>{t(batch?.supportsSegmentExclusion&&excludedParts.length>0&&damageTarget.parts.length===0?"恢复全部片段":"确认排除")}</button>
       </footer>
     </dialog>}
-    {reasonDialog&&<OutboundReasonDialog key={reasonDialog} category={reasonDialog} owner={reasonPreferenceOwner??currentUser.username} options={(reasonDialog==="anomalous"?anomalousReasonOptions:reasonOptions).filter(reason=>!isOutboundDamageReason(reason))} value={selectedReason} submissionError={error} onVerify={workspaceUnconfirmed?checkWorkspaceSubmission:undefined} onChange={reason=>{setSelectedReason(reason);setError("");}} disabled={busy||workspaceBusy||suspended} revising={Boolean(recording?.decision)} canSubmit={canDecide&&(reasonDialog==="invalid"||Boolean(batch?.decisionValues?.includes("anomalous")))&&!(recording?.decision?.value===reasonDialog&&recording.decision.reason===selectedReason)} onSave={(reason,remove)=>saveReason(reason,remove,reasonDialog)} onClose={()=>setReasonDialog(null)} onSubmit={reasonSource=>void act("decide",reasonDialog,selectedReason,reasonSource)}/>}
+    {reasonDialog&&<OutboundReasonDialog key={reasonDialog} category={reasonDialog} owner={reasonPreferenceOwner??currentUser.username} options={(reasonDialog==="anomalous"?anomalousReasonOptions:reasonOptions).filter(reason=>!isOutboundDamageReason(reason))} value={selectedReason} submissionError={error} onVerify={workspaceUnconfirmed?checkWorkspaceSubmission:undefined} onChange={reason=>{setSelectedReason(reason);setError("");}} disabled={busy||workspaceBusy||suspended} submitting={pendingOperation==="decide"} savingReason={pendingOperation==="reason"} revising={Boolean(recording?.decision)} canSubmit={canDecide&&(reasonDialog==="invalid"||Boolean(batch?.decisionValues?.includes("anomalous")))&&!(recording?.decision?.value===reasonDialog&&recording.decision.reason===selectedReason)} onSave={(reason,remove)=>saveReason(reason,remove,reasonDialog)} onClose={()=>setReasonDialog(null)} onSubmit={reasonSource=>void act("decide",reasonDialog,selectedReason,reasonSource)}/>}
 
   </section>;
 }

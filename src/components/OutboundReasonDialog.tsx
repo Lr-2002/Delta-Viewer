@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from "react";
-import {ChevronDown, GripVertical, Plus, X} from "lucide-react";
+import {ChevronDown, GripVertical, LoaderCircle, Plus, X} from "lucide-react";
 import {t, tr, useLanguage} from "../lib/i18n";
 import {listOutboundReasonHistory, OUTBOUND_ANOMALOUS_REASONS, OUTBOUND_INVALID_REASONS, outboundError} from "../lib/outbound-review";
 import "./rejection-reasons.css";
@@ -8,13 +8,14 @@ type Category = "invalid" | "anomalous";
 interface Props {
   category: Category; owner: string; options: string[]; value: string;
   disabled: boolean; canSubmit: boolean; revising: boolean; submissionError: string;
+  submitting?:boolean; savingReason?:boolean;
   onChange: (reason: string) => void; onClose: () => void; onSubmit: (reasonSource?: "one-time") => void;
   onSave: (reason: string, remove: boolean) => Promise<void>;
   onVerify?: () => Promise<void>;
 }
 
 /** Each mounted dialog has one frozen category, including its remote mutations. */
-export function OutboundReasonDialog({category,owner,options,value,disabled,canSubmit,revising,submissionError,onChange,onClose,onSubmit,onSave,onVerify}:Props) {
+export function OutboundReasonDialog({category,owner,options,value,disabled,canSubmit,revising,submissionError,submitting=false,savingReason=false,onChange,onClose,onSubmit,onSave,onVerify}:Props) {
   useLanguage();
   const presets: readonly string[] = category === "anomalous" ? OUTBOUND_ANOMALOUS_REASONS : OUTBOUND_INVALID_REASONS;
   const available = useMemo(()=>[...new Set([...presets,...options])],[presets,options]);
@@ -123,8 +124,10 @@ export function OutboundReasonDialog({category,owner,options,value,disabled,canS
         </div>}
     </section>
     {submissionError&&<p role="alert" className="outbound-reason-submit-error">{tr(submissionError)}</p>}
+    {submitting&&<p role="status" className="outbound-reason-history-status"><LoaderCircle size={15} className="spin"/>{revising?t("正在保存审核结论修改…"):t("正在提交审核结论…")}</p>}
+    {savingReason&&<p role="status" className="outbound-reason-history-status"><LoaderCircle size={15} className="spin"/>{t("正在保存常用原因…")}</p>}
     {onVerify&&<button type="button" className="button button-secondary" disabled={disabled} onClick={()=>void onVerify()}>{t("核对审核结果")}</button>}
     </div>
-    <footer><button type="button" className="button button-secondary" disabled={disabled} onClick={onClose}>{t("取消")}</button><button type="button" className="button button-primary" disabled={disabled||!validReason||!canSubmit} onClick={()=>onSubmit(source==="one-time"?source:undefined)}>{revising?t("保存修改"):category==="anomalous"?t("确认异常"):t("确认无效")}</button></footer>
+    <footer><button type="button" className="button button-secondary" disabled={disabled} onClick={onClose}>{t("取消")}</button><button type="button" className="button button-primary" disabled={disabled||!validReason||!canSubmit} onClick={()=>onSubmit(source==="one-time"?source:undefined)}>{submitting&&<LoaderCircle size={15} className="spin"/>}{submitting?t("正在保存…"):revising?t("保存修改"):category==="anomalous"?t("确认异常"):t("确认无效")}</button></footer>
   </dialog>;
 }
