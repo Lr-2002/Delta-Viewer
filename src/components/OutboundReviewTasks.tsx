@@ -291,11 +291,10 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
     &&partVideos.every(video=>activeVideoState.ready.includes(video.segment)||Boolean(activeVideoState.failed[video.segment])));
   const hasVideoFailures=Boolean(Object.keys(sourceFailures).length||videoState&&Object.keys(videoState.failed).length);
   const hasProbeFailures=Object.keys(probeFailures).length>0;
-  const currentPartReady=playbackReady&&!hasVideoFailures&&!Object.keys(activeVideoState?.failed??{}).length;
   const earlierPartReady=timelineState.source===recording?.videos&&timelineState.recordingId===recording?.id
     &&(timelineState.firstPlayablePart??Infinity)<partIndex;
   const currentPartFailed=activeVideoState&&partVideos.length>0&&partVideos.every(video=>activeVideoState.failed[video.segment]);
-  const canMarkValid=currentPartReady||Boolean(earlierPartReady&&currentPartFailed);
+  const canMarkValid=playbackReady||Boolean(earlierPartReady&&currentPartFailed);
   const reviewHint=canMarkValid ? "请根据可播放的画面判断数据有效性" : hasVideoFailures
     ? "请重试读取失败的视频，或选择其他审核操作。" : "视频就绪后可提交有效结论。";
   const canChangeBatch=Boolean(isOwner&&!busy&&!clipBusy&&!workspaceBusy&&!workspaceUnconfirmed&&!suspended);
@@ -478,10 +477,10 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   },[activeVideoState?.recordingId,activeVideoState?.part,opening,loadingFirstFrames,suspended,ticketLoader]);
 
   useEffect(()=>{
-    if(!currentPartReady||!recording)return;
+    if(!playbackReady||!recording)return;
     setTimelineState(previous=>previous.recordingId===recording.id&&previous.source===recording.videos
       &&partIndex<(previous.firstPlayablePart??Infinity)?{...previous,firstPlayablePart:partIndex}:previous);
-  },[currentPartReady,recording?.id,recording?.videos,partIndex]);
+  },[playbackReady,recording?.id,recording?.videos,partIndex]);
   const nativePlayback = Object.values(activeVideoState?.urls??{}).some(url=>url.startsWith("http://127.0.0.1:"));
   function pauseBackgroundCache(){
     if(!nativePlayback)return;
@@ -655,7 +654,10 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
           }
         };
         await pendingWorkspaceCheck.current();
-      }else setError(outboundError(cause,action));
+      }else{
+        setNotice("");
+        setError(outboundError(cause,action));
+      }
     }
     finally{busyRef.current=false;setBusy(false);setPendingOperation(null);}
   }

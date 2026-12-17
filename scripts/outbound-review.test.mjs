@@ -514,11 +514,11 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByRole('alert').filter({hasText:'源视频缺少播放索引'}).waitFor();
     await page.getByRole('button',{name:'Switch to English',exact:true}).click();
     await page.getByRole('alert').filter({hasText:'The source video has no playback index'}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'Valid data',exact:true}).isDisabled(),true,'source failure cannot be treated as a reviewable video');
+    assert.equal(await page.getByRole('button',{name:'Valid data',exact:true}).isEnabled(),true,'a camera without a playback index does not block review of the playable footage');
     await page.getByRole('button',{name:'切换为中文',exact:true}).click();
     await page.evaluate(()=>{window.fixtureMediaCode=null;});
     assert.equal(await page.locator('.outbound-video-item').nth(4).locator('.outbound-video-loading .spin').count(),0,'failed cameras stop showing buffering');
-    assert.equal(await page.getByRole('button',{name:'有效数据'}).isDisabled(),true);
+    assert.equal(await page.getByRole('button',{name:'有效数据'}).isEnabled(),true);
     assert.equal(await page.locator('.outbound-video-item').nth(4).getByText('已就绪',{exact:true}).count(),0,'failed camera cannot remain ready');
     await page.evaluate(()=>{const v=document.querySelectorAll('video')[4];delete v.error;v.dispatchEvent(new Event('canplay'));});
     await page.getByText('读取失败',{exact:true}).waitFor({state:'detached'});
@@ -527,13 +527,22 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByRole('button',{name:'重试失败视频',exact:true}).waitFor();
     await page.evaluate(()=>{delete document.querySelectorAll('video')[4].error;});
     await page.getByRole('button',{name:'重试失败视频',exact:true}).click();
-    await page.waitForFunction(()=>!document.querySelector('.outbound-valid-button').disabled);
+    await page.getByText('读取失败',{exact:true}).waitFor({state:'detached'});
     assert.equal(await page.evaluate(()=>window.fixtureCalls.filter(x=>x.action==='video-url').length),beforeSingleRetry+1,'only the failed camera requests a new ticket');
     const afterRetry=await page.locator('video').evaluateAll(videos=>videos.map(v=>({src:v.currentSrc,time:v.currentTime})));
     assert.deepEqual(afterRetry.slice(0,4),healthyBefore.slice(0,4),'healthy camera sources and positions survive recovery');
     assert.ok(Math.abs(afterRetry[4].time-healthyBefore[0].time)<.2,'retried camera resumes at the master position');
-    await page.evaluate(()=>{window.retiredReviewPlayers=[...document.querySelectorAll('video')];});
-    await page.evaluate(() => { window.fixtureMediaAllowed = false; window.fixtureUncertainAction='decide'; });
+    await page.evaluate(()=>{
+      window.fixtureMediaCode='OUTBOUND_MEDIA_INDEX_MISSING';
+      window.retiredReviewPlayers=[...document.querySelectorAll('video')];
+      for(const video of window.retiredReviewPlayers.slice(3,5)){
+        Object.defineProperty(video,'error',{configurable:true,value:{code:2}});
+        video.dispatchEvent(new Event('error'));
+      }
+    });
+    await page.waitForFunction(()=>
+      (document.querySelector('.outbound-source-issues')?.textContent.match(/源视频缺少播放索引/g)??[]).length===2);
+    await page.evaluate(() => { window.fixtureMediaAllowed = false; window.fixtureMediaCode=null; window.fixtureUncertainAction='decide'; });
     await page.getByRole('button', { name: '有效数据' }).click();
     await page.waitForFunction(() => document.querySelectorAll('video').length === 7);
     await page.getByRole('navigation',{name:'录制列表'}).getByRole('button',{name:'录制 002 待审'}).waitFor();
@@ -835,7 +844,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByRole('button',{name:'录制 001 有效',exact:true}).waitFor();
     // The server may commit a claim and lose its response. Read authority,
     // never send the claim twice; preserve an explicit unknown state if reads fail.
-    // Actual playback failures block valid. First decisions advance; revisions stay.
+    // A recording with no playable video still blocks valid. First decisions advance; revisions stay.
     await page.evaluate(()=>{
       window.fixtureVideoFails=true;window.fixtureMediaCode='OUTBOUND_MEDIA_INDEX_MISSING';
       window.fixtureBatch.recordings.forEach(row=>row.decision=null);
@@ -1172,6 +1181,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await invalidDialog.getByRole('alert').filter({hasText:'当前结论尚未保存'}).waitFor();
     await invalidDialog.getByRole('button',{name:'确认无效',exact:true}).click();
     await invalidDialog.getByRole('alert').filter({hasText:'本次结论未提交'}).waitFor();
+    await page.locator('.outbound-notice').filter({hasText:'正在保存审核结论'}).waitFor({state:'hidden',timeout:1000});
     assert.equal(await draft.inputValue(),'二号录制的一次性无效原因');
     await page.evaluate(()=>window.fixtureDecisionError=null);
     await invalidDialog.getByRole('button',{name:'确认无效',exact:true}).click();

@@ -18,7 +18,7 @@
   "暂时无法读取历史输入": "Reason history is temporarily unavailable",
   "正在读取历史输入…": "Loading recent reasons…",
   "暂无历史输入": "No recent reasons",
-  "交付平台正在写入其他记录。本次结论未提交，请稍后重试。": "Delivery platform is saving other records. This decision is unsaved. Try again shortly.",
+  "审核写入暂忙。本次结论未提交，请稍后重试。": "The review service is busy saving changes. This decision was not submitted. Try again shortly.",
   "交付平台数据库暂未响应，请刷新批次核对审核结果。": "The delivery database did not respond. Refresh the batch to check the decision.",
   "请选择常用原因，或输入 1–80 字的一次性原因。": "Choose a common reason or enter a one-time reason of 1–80 characters.",
   "核对审核结果": "Check saved decision",

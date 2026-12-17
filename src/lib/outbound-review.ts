@@ -155,7 +155,7 @@ export function outboundError(reason: unknown, action?: "claim" | "release" | "o
   if (raw.includes("OUTBOUND_WRITE_BUSY")) {
     if (action === "claim") return "交付平台暂忙，领取未完成，请重试。";
     if (action === "release") return "交付平台暂忙，释放未完成，请重试。";
-    return "交付平台正在写入其他记录。本次结论未提交，请稍后重试。";
+    return "审核写入暂忙。本次结论未提交，请稍后重试。";
   }
   if (raw.includes("DATABASE_UNAVAILABLE")) return "交付平台数据库暂未响应，请刷新批次核对审核结果。";
   if (raw.includes("AUTH_REQUIRED") || raw.includes("OUTBOUND_HTTP_401")) return "登录会话已失效，请保存当前工作后重新登录。";
