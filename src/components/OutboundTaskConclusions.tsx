@@ -53,10 +53,10 @@ export function outboundConclusionReasons(batches: OutboundBatch[], details: Rec
   return {reasons, total};
 }
 
-export function batchMatchesReason(batch: OutboundBatch, details: BatchDetails | undefined, filter: "invalid" | "anomalous", reason: string) {
+export function batchReasonCount(batch: OutboundBatch, details: BatchDetails | undefined, filter: "invalid" | "anomalous", reason: string) {
   const result = currentDetails(batch, details);
-  if (!batch.recordings.length && (!result || result.error)) return true;
-  return (batch.recordings.length ? batch.recordings : result?.recordings ?? []).some(row => matchesReason(row, filter, reason));
+  if (!batch.recordings.length && (!result || result.error)) return null;
+  return (batch.recordings.length ? batch.recordings : result?.recordings ?? []).filter(row => matchesReason(row, filter, reason)).length;
 }
 
 export function useOutboundBatchDetails(batches: OutboundBatch[], active: boolean, protocol: OutboundProtocol) {

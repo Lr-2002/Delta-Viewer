@@ -301,7 +301,12 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     await page.getByText('交付平台暂未提供上传日期',{exact:true}).waitFor({state:'detached'});
     assert.equal(await uploadDate.isEnabled(),true);
     const expanded = page.getByRole('list',{name:'符合筛选条件的录制'});
+    await conclusion.selectOption('pending');
+    assert.equal(await starFolder.locator('small').textContent(),'2 批 · 3 条');
+    await expandFolders();
+    assert.equal(await directory.locator('.outbound-company-folder').filter({has:page.getByRole('button',{name:'星矩',exact:true})}).getByRole('button',{name:'2026-11-22',exact:true}).locator('small').textContent(),'1 批 · 2 条');
     await conclusion.selectOption('valid');
+    assert.equal(await starFolder.locator('small').textContent(),'1 批 · 1 条');
     await expanded.getByText('录制 001',{exact:true}).waitFor();
     assert.equal(await expanded.getByRole('listitem').count(),1);
     await conclusion.selectOption('anomalous');
@@ -322,6 +327,7 @@ test('outbound review plays every camera, persists valid and invalid decisions, 
     assert.equal(await expanded.getByRole('listitem').count(),2);
     assert.equal((await reasonLabels())[1],'镜头持续黑屏 · 2 条 · 50%');
     assert.equal(await page.getByText('另一无效样本批次',{exact:true}).count(),0);
+    assert.equal(await companyFolders.and(page.getByRole('button',{name:'石家庄',exact:true})).locator('small').textContent(),'1 批 · 2 条');
     await reasonFilter.selectOption('设备没有正确佩戴');
     assert.equal(await expanded.getByRole('listitem').count(),1);
     assert.equal(await page.getByText('无效样本批次',{exact:true}).count(),0);

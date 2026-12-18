@@ -3,11 +3,14 @@ import {Building2, CalendarDays, ChevronDown, ChevronRight, Layers} from "lucide
 import {t} from "../lib/i18n";
 import type {OutboundBatch, OutboundCompany} from "../lib/outbound-review";
 
-type FolderCounts = {batchCount: number; recordingCount: number};
+type FolderCounts = {batchCount: number; recordingCount: number | null};
 type DateFolder = FolderCounts & {key: string; date: string | null; batches: OutboundBatch[]};
 type CompanyFolder = FolderCounts & {key: string; name: string; dates: DateFolder[]};
 
-export function groupOutboundTasks(batches: OutboundBatch[], companies: OutboundCompany[]): CompanyFolder[] {
+export function groupOutboundTasks(batches: OutboundBatch[], companies: OutboundCompany[],
+  count: (batch: OutboundBatch) => number | null = batch => batch.total): CompanyFolder[] {
+  const sumCounts = (counts: (number | null)[]) => counts.includes(null) ? null :
+    counts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const names = new Map(companies.map(company => [company.id, company.name]));
   const grouped = new Map<string | null, Map<string | null, OutboundBatch[]>>();
   for (const batch of batches) {
@@ -25,14 +28,14 @@ export function groupOutboundTasks(batches: OutboundBatch[], companies: Outbound
       date,
       batches: rows,
       batchCount: rows.length,
-      recordingCount: rows.reduce((count, batch) => count + batch.total, 0),
+      recordingCount: sumCounts(rows.map(count)),
     })).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
     return {
       key: JSON.stringify(["company", company]),
       name: company ? names.get(company) ?? company : "",
       dates,
       batchCount: dates.reduce((count, folder) => count + folder.batchCount, 0),
-      recordingCount: dates.reduce((count, folder) => count + folder.recordingCount, 0),
+      recordingCount: sumCounts(dates.map(folder => folder.recordingCount)),
     };
   });
 }
@@ -41,7 +44,8 @@ export function OutboundFolderButton({label, open, onToggle, icon: Icon, counts,
   label: string; open: boolean; onToggle: () => void; icon: typeof Layers; counts?: FolderCounts; children?: ReactNode;
 }) {
   const Chevron = open ? ChevronDown : ChevronRight;
-  const summary = counts && t("{0} 批 · {1} 条", [counts.batchCount, counts.recordingCount]);
+  const summary = counts && (counts.recordingCount === null ? t("{0} 批", [counts.batchCount]) :
+    t("{0} 批 · {1} 条", [counts.batchCount, counts.recordingCount]));
   return <button type="button" className="outbound-folder-toggle" aria-label={label} aria-description={summary} aria-expanded={open} onClick={onToggle}>
     <Chevron size={16} aria-hidden="true"/>
     <Icon size={17} className="outbound-folder-icon" aria-hidden="true"/>

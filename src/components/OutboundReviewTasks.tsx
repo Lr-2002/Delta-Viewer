@@ -10,7 +10,7 @@ import {useShortcuts} from "../lib/use-shortcuts";
 import {matchShortcut,shortcutBlocked} from "../lib/shortcuts";
 import {OutboundReasonDialog} from "./OutboundReasonDialog";
 import {OutboundClipEditor, updateClipRanges, type ClipRange, type OutboundClipSpan} from "./OutboundClipEditor";
-import {OutboundBatchConclusions, OutboundConclusionFilter, batchConclusionCount, batchMatchesReason, outboundConclusionReasons, useOutboundBatchDetails, type ConclusionFilter} from "./OutboundTaskConclusions";
+import {OutboundBatchConclusions, OutboundConclusionFilter, batchConclusionCount, batchReasonCount, outboundConclusionReasons, useOutboundBatchDetails, type ConclusionFilter} from "./OutboundTaskConclusions";
 import {addOutboundProgress, emptyOutboundProgress, outboundValidRate, OutboundCompanyProgressTable, OutboundUploadDateProgressTable} from "./OutboundUploadDateProgress";
 import {groupOutboundTasks, OutboundFolderButton, OutboundTaskDirectory} from "./OutboundTaskDirectory";
 import "./outbound-review.css";
@@ -1095,7 +1095,8 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   const dateTotals=useMemo(()=>dailyProgress.reduce((sum,[,counts])=>addOutboundProgress(sum,counts),emptyOutboundProgress),[dailyProgress]);
   const conclusionBatches=useMemo(()=>conclusionFilter?datedBatches.filter(item=>batchConclusionCount(item,conclusionFilter)>0):datedBatches,[datedBatches,conclusionFilter]);
   const reasonCategory=conclusionFilter==="invalid"||conclusionFilter==="anomalous"?conclusionFilter:null;
-  const baseFolders=useMemo(()=>groupOutboundTasks(conclusionBatches,companies),[conclusionBatches,companies]);
+  const baseFolders=useMemo(()=>groupOutboundTasks(conclusionBatches,companies,
+    item=>conclusionFilter?batchConclusionCount(item,conclusionFilter):item.total),[conclusionBatches,companies,conclusionFilter]);
   const openBatches=useMemo(()=>baseFolders.flatMap(company=>{
     if(!folderOpen(company.key,baseFolders.length===1))return [];
     return company.dates.flatMap(folder=>folderOpen(folder.key,company.dates.length===1)
@@ -1103,10 +1104,11 @@ function OutboundReviewSession({reasonPreferenceOwner,currentUser,workspaceBusy=
   }),[baseFolders,folderOpen]);
   const {details,retry,loadBatch}=useOutboundBatchDetails(reasonCategory?conclusionBatches:openBatches,view==="tasks",protocol);
   const reasonStats=useMemo(()=>reasonCategory?outboundConclusionReasons(conclusionBatches,details,reasonCategory):null,[conclusionBatches,details,reasonCategory]);
-  const visibleBatches=reasonCategory&&reasonFilter
-    ? conclusionBatches.filter(item=>batchMatchesReason(item,details[item.id],reasonCategory,reasonFilter))
-    : conclusionBatches;
-  const visibleFolders=visibleBatches===conclusionBatches?baseFolders:groupOutboundTasks(visibleBatches,companies);
+  const reasonCounts=reasonCategory&&reasonFilter
+    ? new Map(conclusionBatches.map(item=>[item.id,batchReasonCount(item,details[item.id],reasonCategory,reasonFilter)]))
+    : null;
+  const visibleBatches=reasonCounts ? conclusionBatches.filter(item=>reasonCounts.get(item.id)!==0) : conclusionBatches;
+  const visibleFolders=reasonCounts ? groupOutboundTasks(visibleBatches,companies,item=>reasonCounts.get(item.id)??null) : baseFolders;
   const visibleProgress=hasDateBounds?dateTotals:selectedCompany?companyProgress[selectedCompany]??emptyOutboundProgress:progress;
   if(view==="tasks")return <section className="outbound-review outbound-queue" aria-label={t("外发审核任务")}>
     <div className="outbound-toolbar"><strong>{t("外发审核")}</strong><span>{lastUpdated ? t("自动同步 · {0}", [tr(new Date(lastUpdated).toLocaleTimeString(localeTag(),{hour12:false}))]) : t("按交付批次领取任务")}</span><button className="button button-secondary" type="button" aria-label={t("刷新外发批次")} disabled={loading||Object.keys(pendingTasks).length>0||workspaceBusy} onClick={()=>void load()}><RefreshCw size={16}/></button></div>
