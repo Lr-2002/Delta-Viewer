@@ -46,7 +46,7 @@ import { DataWorkspaceMore } from "./components/DataWorkspaceMore";
 import { ShortcutSettings } from "./components/ShortcutSettings";
 import { ShortcutProvider, useShortcutPreferences } from "./lib/use-shortcuts";
 import { matchShortcut, shortcutBlocked } from "./lib/shortcuts";
-import { ReleaseDownload } from "./components/ReleaseDownload";
+import { ReleaseDownload, type HistoricalDownload } from "./components/ReleaseDownload";
 import { MachineAnnotationPanel, flushMachineReviewSaves } from "./components/MachineAnnotationPanel";
 import { AuthScreen } from "./components/AuthScreen";
 import { auditNeedsLogin } from "./lib/review-audit-status";
@@ -229,6 +229,8 @@ interface ReleaseHistoryEntry {
 const CHANGELOG_URL = new URL("../CHANGELOG.md", import.meta.url).href;
 
 const RELEASE_SUMMARIES_ZH: Record<string, string> = {
+  "1.20.6": "历史版本的安装包下载显示实时进度、文件大小和校验状态。",
+  "1.20.7": "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。",
   "1.15.5": "普通更新和管理员推送共用更新窗口，显示当前版本与目标版本。",
   "1.15.4": "离线模式支持手动检查 GitHub 最新正式版，更新窗口提供三种系统的安装包。",
   "1.15.3": "外发审核支持星矩、石家庄和源初，领取列表可按供应商筛选。",
@@ -733,15 +735,19 @@ function App() {
     finally { finishOperation(owner); }
   }
 
-  async function downloadHistoricalVersion(version:string,platform:string):Promise<string|null> {
-    if(busy||reviewHasUnsaved||operationScopeRef.current.current())throw new Error("请先完成当前任务并保存修改。");
-    const owner=beginOperation();if(!owner)throw new Error("当前任务尚未完成。");
-    try{
-      const directory=await chooseDirectory(`选择 v${version} 安装包保存目录`);
-      if(!directory)return null;
-      const result=await downloadHistoricalInstaller(version,platform,directory,owner.id);ensureOperationActive(owner);return result;
-    }finally{finishOperation(owner);}
-  }
+  const downloadHistoricalVersion: HistoricalDownload = async (version, platform, onStart) => {
+    if (busy || reviewHasUnsaved || operationScopeRef.current.current()) throw new Error("请先完成当前任务并保存修改。");
+    const owner = beginOperation();
+    if (!owner) throw new Error("当前任务尚未完成。");
+    try {
+      const directory = await chooseDirectory(t("选择 v{0} 安装包保存目录", [version]));
+      if (!directory) return null;
+      onStart(owner.id);
+      const result = await downloadHistoricalInstaller(version, platform, directory, owner.id);
+      ensureOperationActive(owner);
+      return result;
+    } finally { finishOperation(owner); }
+  };
 
   async function installAvailableUpdate() {
     if (busy || operationScopeRef.current.current()) throw new Error("正在处理数据或导出，请等待完成后再安装更新");
@@ -2282,6 +2288,7 @@ function App() {
           currentVersion={APP_VERSION}
           releases={releaseHistory}
           busy={busy||reviewHasUnsaved}
+          progress={progress}
           onDownload={downloadHistoricalVersion}
           onClose={() => setReleaseHistoryOpen(false)}
         />
@@ -3132,17 +3139,20 @@ function ReleaseHistoryDialog({
   currentVersion,
   releases,
   busy,
+  progress,
   onDownload,
   onClose,
 }: {
   currentVersion: string;
   releases: ReleaseHistoryEntry[];
   busy:boolean;
-  onDownload:(version:string,platform:string)=>Promise<string|null>;
+  progress: TaskProgress | null;
+  onDownload: HistoricalDownload;
   onClose: () => void;
 }) {
   useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
+  const downloadActive = progress?.task === "update-history";
   useEffect(() => {
     const node = dialog.current;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -3151,8 +3161,11 @@ function ReleaseHistoryDialog({
   }, []);
   return (
     <dialog ref={dialog} className="version-history-dialog" aria-labelledby="version-history-title"
-      onCancel={onClose} onClick={event => {
-        if (event.target !== event.currentTarget) return;
+      onCancel={event => {
+        if (downloadActive) event.preventDefault();
+        else onClose();
+      }} onClick={event => {
+        if (downloadActive || event.target !== event.currentTarget) return;
         const box = event.currentTarget.getBoundingClientRect();
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onClose();
       }}>
@@ -3162,7 +3175,7 @@ function ReleaseHistoryDialog({
             <h2 id="version-history-title">{t("历史版本")}</h2>
             <p>{t("查看更新记录，或通过公司内网下载对应版本安装包。")}</p>
           </div>
-          <button className="icon-button" type="button" onClick={onClose} title={t("关闭历史版本")} aria-label={t("关闭历史版本")} autoFocus>
+          <button className="icon-button" type="button" disabled={downloadActive} onClick={onClose} title={t("关闭历史版本")} aria-label={t("关闭历史版本")} autoFocus>
             <X size={16} />
           </button>
         </header>
@@ -3185,7 +3198,7 @@ function ReleaseHistoryDialog({
                   </ul>
                 </details>
               ) : null}
-              <ReleaseDownload version={release.version} current={release.version===currentVersion} busy={busy} onDownload={onDownload}/>
+              <ReleaseDownload version={release.version} current={release.version===currentVersion} busy={busy} progress={progress} onDownload={onDownload}/>
             </article>
           ))}
         </div>

@@ -95,6 +95,7 @@ pub struct TaskControl {
 struct ActiveTask {
     operation_id: u64,
     cancelled: Arc<AtomicBool>,
+    download_pause: Option<tokio::sync::watch::Sender<bool>>,
 }
 
 impl Default for TaskControl {
@@ -107,6 +108,14 @@ impl Default for TaskControl {
 
 impl TaskControl {
     fn start(&self, operation_id: u64) -> Result<TaskGuard, String> {
+        self.start_task(operation_id, None)
+    }
+
+    fn start_task(
+        &self,
+        operation_id: u64,
+        download_pause: Option<tokio::sync::watch::Sender<bool>>,
+    ) -> Result<TaskGuard, String> {
         if operation_id == 0 {
             return Err("操作标识无效".to_string());
         }
@@ -121,11 +130,26 @@ impl TaskControl {
         *active = Some(ActiveTask {
             operation_id,
             cancelled: cancelled.clone(),
+            download_pause,
         });
         Ok(TaskGuard {
             active: self.active.clone(),
             operation_id,
             cancelled,
+        })
+    }
+
+    fn pause_download(&self, operation_id: u64, paused: bool) -> bool {
+        let Ok(active) = self.active.lock() else {
+            return false;
+        };
+        active.as_ref().is_some_and(|task| {
+            task.operation_id == operation_id
+                && !task.cancelled.load(Ordering::Acquire)
+                && task
+                    .download_pause
+                    .as_ref()
+                    .is_some_and(|pause| pause.send(paused).is_ok())
         })
     }
 
@@ -735,7 +759,8 @@ async fn download_historical_installer(
     operation_id: u64,
 ) -> Result<String, String> {
     auth.require_user().map_err(|e| e.to_string())?;
-    let task = control.start(operation_id)?;
+    let (pause, pause_receiver) = tokio::sync::watch::channel(false);
+    let task = control.start_task(operation_id, Some(pause))?;
     let cancelled = task.cancelled();
     emit_task_start(
         &app,
@@ -745,6 +770,7 @@ async fn download_historical_installer(
         &version,
     );
     tauri::async_runtime::spawn_blocking(move || {
+        let _task = task;
         tauri::async_runtime::block_on(updater::history::download(
             &app,
             &version,
@@ -752,11 +778,21 @@ async fn download_historical_installer(
             Path::new(&destination),
             operation_id,
             &cancelled,
+            pause_receiver,
         ))
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pause_historical_installer(
+    control: State<'_, TaskControl>,
+    operation_id: u64,
+    paused: bool,
+) -> bool {
+    control.pause_download(operation_id, paused)
 }
 
 #[tauri::command]
@@ -3444,6 +3480,7 @@ pub fn run() {
             check_for_app_update,
             list_historical_installers,
             download_historical_installer,
+            pause_historical_installer,
             download_app_update,
             install_app_update,
             configure_user_center,

@@ -82,7 +82,7 @@ Open Versions and updates to see the installed version, target version and relea
 
 When the computer is online, open Versions and updates in Offline mode to check GitHub for the latest official release. Update this computer in the app, or choose Windows x64, macOS for Apple silicon, or Ubuntu 22.04+ x64 to download the full installer in your browser.
 
-Manual installer download is separate from the updater. Choose an available platform and destination, then locate and run the completed installer yourself. Previews can offer only platforms already built. Version history provides past installers and rollback instructions. Download availability does not imply a stable release or a guarantee that all performance issues are resolved.
+Manual installer download is separate from the updater. Choose an available platform and destination. The download shows the transferred size, total size, and percentage. You can pause, resume, or cancel it. After verification, open the saved location and run the installer yourself. Previews can offer only platforms already built. Version history provides past installers and rollback instructions. Download availability does not imply a stable release or a guarantee that all performance issues are resolved.
 
 
 ### Skeleton annotation sources

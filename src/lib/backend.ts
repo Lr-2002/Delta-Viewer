@@ -239,6 +239,9 @@ export async function listHistoricalInstallers(version:string):Promise<Historica
 export async function downloadHistoricalInstaller(version:string,platform:string,destination:string,operationId:number):Promise<string> {
   return invoke("download_historical_installer",{version,platform,destination,operationId});
 }
+export async function pauseHistoricalInstaller(operationId: number, paused: boolean): Promise<boolean> {
+  return invoke("pause_historical_installer", { operationId, paused });
+}
 export async function checkForAppUpdate(source: AppUpdateSource = "auto"): Promise<AppUpdateInfo> {
   if (isTauriRuntime()) return invoke<AppUpdateInfo>("check_for_app_update", { source });
   return {

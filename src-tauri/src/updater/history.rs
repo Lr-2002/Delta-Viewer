@@ -2,7 +2,10 @@
 //! or mutate the selected/latest application update as a side effect.
 use super::*;
 use futures_util::StreamExt;
+use reqwest::{header, StatusCode};
+use ring::digest;
 use serde::Serialize;
+use tokio::sync::watch;
 
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
 const PLATFORMS: [(&str, &str, &str); 3] = [
@@ -128,6 +131,119 @@ impl Drop for Partial {
     }
 }
 
+const DOWNLOADING: &str = "下载历史版本安装包";
+const PAUSED: &str = "下载已暂停";
+const SAVING: &str = "保存安装包到磁盘";
+const VERIFYING: &str = "校验安装包";
+
+async fn wait_for_cancellation(cancelled: &AtomicBool) {
+    while !cancelled.load(Ordering::Acquire) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn transfer(
+    client: &Client,
+    url: Url,
+    file: &mut impl Write,
+    size: u64,
+    mut pause: watch::Receiver<bool>,
+    cancelled: &AtomicBool,
+    report: impl Fn(&str, u64),
+) -> AppResult<digest::Digest> {
+    let mut received = 0;
+    let mut hash = digest::Context::new(&digest::SHA256);
+    loop {
+        check_cancelled(cancelled)?;
+        if *pause.borrow_and_update() {
+            report(PAUSED, received);
+            tokio::select! {
+                _ = wait_for_cancellation(cancelled) => return Err(AppError::Cancelled),
+                changed = pause.changed() => changed.map_err(|_| AppError::Cancelled)?,
+            }
+            continue;
+        }
+        report(DOWNLOADING, received);
+        let read = async {
+            let mut request = client.get(url.clone());
+            if received > 0 && received < size {
+                request = request.header(header::RANGE, format!("bytes={received}-"));
+            }
+            let response = request.send().await.map_err(update_download_error)?;
+            let mut skip = match response.status() {
+                // Uncached historical packages can be served as a full stream.
+                // Consume the existing prefix without writing or hashing it again.
+                StatusCode::OK => received,
+                StatusCode::PARTIAL_CONTENT if received > 0 => {
+                    let expected = format!("bytes {received}-{}/{size}", size - 1);
+                    if response
+                        .headers()
+                        .get(header::CONTENT_RANGE)
+                        .and_then(|v| v.to_str().ok())
+                        != Some(expected.as_str())
+                    {
+                        return Err(update_download_error("安装包续传范围与清单不符"));
+                    }
+                    0
+                }
+                _ => return Err(update_download_error("历史安装包不可用或大小与清单不符")),
+            };
+            if response
+                .content_length()
+                .is_some_and(|n| n != size - received + skip)
+            {
+                return Err(update_download_error("历史安装包不可用或大小与清单不符"));
+            }
+            let mut chunks = response.bytes_stream();
+            let mut last = Instant::now();
+            while let Some(chunk) = chunks.next().await {
+                let chunk = chunk.map_err(update_download_error)?;
+                if chunk.len() as u64 > size - received + skip {
+                    return Err(update_download_error("历史安装包超出清单大小"));
+                }
+                let prefix = skip.min(chunk.len() as u64);
+                skip -= prefix;
+                let bytes = &chunk[prefix as usize..];
+                if !bytes.is_empty() {
+                    file.write_all(bytes)?;
+                    hash.update(bytes);
+                    received += bytes.len() as u64;
+                    if last.elapsed() >= Duration::from_millis(150) || received == size {
+                        report(DOWNLOADING, received);
+                        last = Instant::now();
+                    }
+                }
+                // Awaiting a hot stream may return immediately for consecutive chunks.
+                // Yield to the outer select so control changes are handled promptly.
+                if received < size {
+                    tokio::task::yield_now().await;
+                }
+            }
+            if received != size || skip != 0 {
+                return Err(update_download_error("历史安装包未完整收到或摘要不符"));
+            }
+            Ok(())
+        };
+        tokio::select! {
+            biased;
+            _ = wait_for_cancellation(cancelled) => return Err(AppError::Cancelled),
+            changed = pause.changed() => changed.map_err(|_| AppError::Cancelled)?,
+            result = read => {
+                result?;
+                return Ok(hash.finish());
+            }
+        }
+    }
+}
+
+fn digest_hex(value: digest::Digest) -> String {
+    value
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 pub async fn download(
     app: &AppHandle,
     version: &str,
@@ -135,10 +251,14 @@ pub async fn download(
     destination: &Path,
     operation_id: u64,
     cancelled: &AtomicBool,
+    pause: watch::Receiver<bool>,
 ) -> AppResult<String> {
     check_cancelled(cancelled)?;
-    let entry = list(version)
-        .await?
+    let installers = tokio::select! {
+        _ = wait_for_cancellation(cancelled) => return Err(AppError::Cancelled),
+        installers = list(version) => installers?,
+    };
+    let entry = installers
         .into_iter()
         .find(|entry| entry.key == key)
         .ok_or_else(|| update_manifest_error("没有所选平台的安装包"))?;
@@ -160,77 +280,66 @@ pub async fn download(
         .create_new(true)
         .write(true)
         .open(&partial.0)?;
-    let client = lan::DownloadRoute::Lan.client(DOWNLOAD_TIMEOUT)?;
-    let download_url = url(version, &entry.file_name)?;
-    let mut send = std::pin::pin!(client.get(download_url.clone()).send());
-    let response = loop {
-        tokio::select! {
-            response=&mut send=>break response.map_err(update_download_error)?,
-            _=tokio::time::sleep(Duration::from_millis(100))=>check_cancelled(cancelled)?,
-        }
-    };
-    if response.status() != reqwest::StatusCode::OK
-        || response.content_length().is_some_and(|n| n != entry.size)
-    {
-        return Err(update_download_error("历史安装包不可用或大小与清单不符"));
-    }
     let started = Instant::now();
-    let mut last = Instant::now();
-    let mut received = 0u64;
-    let mut hash = Sha256::new();
-    let mut chunks = response.bytes_stream();
-    loop {
-        check_cancelled(cancelled)?;
-        let next = tokio::select! {
-            next=chunks.next()=>next,
-            _=tokio::time::sleep(Duration::from_millis(100))=>continue,
-        };
-        let Some(chunk) = next else { break };
-        let chunk = chunk.map_err(update_download_error)?;
-        received += chunk.len() as u64;
-        if received > entry.size {
-            return Err(update_download_error("历史安装包超出清单大小"));
-        }
-        file.write_all(&chunk)?;
-        hash.update(&chunk);
-        if last.elapsed() >= Duration::from_millis(200) || received == entry.size {
-            source::emit_progress_for_operation(
-                Some(app),
-                operation_id,
-                ProgressPayload {
-                    task: "update-history".into(),
-                    phase: format!("下载 v{version} · {}", entry.label),
-                    current: received,
-                    total: entry.size,
-                    bytes_done: received,
-                    total_bytes: entry.size,
-                    current_path: entry.file_name.clone(),
-                    elapsed_ms: started.elapsed().as_millis(),
-                },
-            );
-            last = Instant::now();
-        }
-    }
-    if received != entry.size
-        || format!("{:x}", hash.finalize()) != entry.sha256.to_ascii_lowercase()
-    {
+    let report = |phase: &str, bytes| {
+        source::emit_progress_for_operation(
+            Some(app),
+            operation_id,
+            ProgressPayload {
+                task: "update-history".into(),
+                phase: phase.into(),
+                current: bytes,
+                total: entry.size,
+                bytes_done: bytes,
+                total_bytes: entry.size,
+                current_path: entry.file_name.clone(),
+                elapsed_ms: started.elapsed().as_millis(),
+            },
+        );
+    };
+    let client = lan::DownloadRoute::Lan.client(DOWNLOAD_TIMEOUT)?;
+    let received = transfer(
+        &client,
+        url(version, &entry.file_name)?,
+        &mut file,
+        entry.size,
+        pause,
+        cancelled,
+        report,
+    )
+    .await?;
+    if !digest_hex(received).eq_ignore_ascii_case(&entry.sha256) {
         return Err(update_download_error("历史安装包未完整收到或摘要不符"));
     }
+    check_cancelled(cancelled)?;
+    report(SAVING, entry.size);
     file.sync_all()?;
     drop(file);
+    report(VERIFYING, 0);
     let mut input = File::open(&partial.0)?;
-    let mut readback = Sha256::new();
+    let mut readback = digest::Context::new(&digest::SHA256);
     let mut buffer = vec![0u8; 1024 * 1024];
+    let mut verified = 0;
+    let mut last = Instant::now();
     loop {
         check_cancelled(cancelled)?;
         let count = input.read(&mut buffer)?;
         if count == 0 {
             break;
         }
+        verified += count as u64;
+        if verified > entry.size {
+            return Err(update_download_error("安装包回读校验未通过"));
+        }
         readback.update(&buffer[..count]);
+        if last.elapsed() >= Duration::from_millis(150) || verified == entry.size {
+            report(VERIFYING, verified);
+            last = Instant::now();
+        }
     }
     drop(input);
-    if format!("{:x}", readback.finalize()) != entry.sha256.to_ascii_lowercase() {
+    if verified != entry.size || !digest_hex(readback.finish()).eq_ignore_ascii_case(&entry.sha256)
+    {
         return Err(update_download_error("安装包回读校验未通过"));
     }
     check_cancelled(cancelled)?;
@@ -303,5 +412,106 @@ mod tests {
             assert!(parse("1.13.1", invalid).is_err());
         }
         assert!(parse("1.13.2", preview).is_err());
+    }
+
+    #[tokio::test]
+    async fn paused_download_resumes_by_range_or_consumes_a_full_response_safely() {
+        for (reply, succeeds) in [
+            ("206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 4-7/8\r\n\r\nefgh", true),
+            ("200 OK\r\nContent-Length: 8\r\n\r\nabcdefgh", true),
+            ("206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 3-6/8\r\n\r\ndefg", false),
+        ] {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = Url::parse(&format!("http://{}/package", server.local_addr().unwrap())).unwrap();
+            let task = tokio::spawn(async move {
+                for (request_number, body) in [
+                    "200 OK\r\nContent-Length: 8\r\n\r\nabcd",
+                    reply,
+                ].into_iter().enumerate() {
+                    let (mut socket, _) = server.accept().await.unwrap();
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"\r\n\r\n") {
+                        request.push(socket.read_u8().await.unwrap());
+                    }
+                    let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+                    assert_eq!(request.contains("\r\nrange: bytes=4-\r\n"), request_number == 1);
+                    socket.write_all(format!("HTTP/1.1 {body}").as_bytes()).await.unwrap();
+                    if request_number == 0 {
+                        // Pausing must drop the first HTTP connection before resuming.
+                        match socket.read(&mut [0]).await {
+                            Ok(0) => (),
+                            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => (),
+                            result => panic!("expected paused connection to close, got {result:?}"),
+                        }
+                    }
+                }
+            });
+            struct PauseAfterFirstWrite {
+                bytes: Vec<u8>,
+                pause: watch::Sender<bool>,
+            }
+            impl Write for PauseAfterFirstWrite {
+                fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                    self.bytes.extend_from_slice(bytes);
+                    if self.bytes == b"abcd" {
+                        self.pause.send(true).unwrap();
+                    }
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+            }
+            let (pause, receiver) = watch::channel(false);
+            let mut file = PauseAfterFirstWrite { bytes: Vec::new(), pause: pause.clone() };
+            let cancelled = AtomicBool::new(false);
+            let result = tokio::time::timeout(Duration::from_secs(5), transfer(
+                &lan::DownloadRoute::Lan.client(Duration::from_secs(4)).unwrap(),
+                url,
+                &mut file,
+                8,
+                receiver,
+                &cancelled,
+                |phase, bytes| if phase == PAUSED {
+                    assert_eq!(bytes, 4);
+                    pause.send(false).unwrap();
+                },
+            )).await.unwrap();
+            if succeeds {
+                assert_eq!(file.bytes, b"abcdefgh");
+                assert_eq!(result.unwrap().as_ref(), digest::digest(&digest::SHA256, b"abcdefgh").as_ref());
+            } else {
+                assert!(result.unwrap_err().to_string().contains("续传范围"));
+                assert_eq!(file.bytes, b"abcd");
+            }
+            tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_releases_a_paused_transfer_without_connecting() {
+        let (_pause, receiver) = watch::channel(true);
+        let cancelled = AtomicBool::new(false);
+        let mut output = Vec::new();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            transfer(
+                &lan::DownloadRoute::Lan
+                    .client(Duration::from_secs(1))
+                    .unwrap(),
+                Url::parse("http://127.0.0.1:1/package").unwrap(),
+                &mut output,
+                8,
+                receiver,
+                &cancelled,
+                |phase, _| {
+                    assert_eq!(phase, PAUSED);
+                    cancelled.store(true, Ordering::Release);
+                },
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, Err(AppError::Cancelled)));
+        assert!(output.is_empty());
     }
 }

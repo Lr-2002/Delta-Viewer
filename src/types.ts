@@ -1,4 +1,4 @@
-export type TaskName = "scan" | "import" | "validate" | "export" | "update" | "playback-cache";
+export type TaskName = "scan" | "import" | "validate" | "export" | "update" | "update-history" | "playback-cache";
 
 export interface UserIdentity {
   username: string;

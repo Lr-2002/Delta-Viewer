@@ -324,3 +324,109 @@ test('offline workspace checks GitHub only on demand and offers three official i
   ]);
   assert.equal(await dialog.getByRole('button', {name: '保存并重启更新'}).count(), 0);
 });
+
+test('historical installer can pause, resume and cancel, with independent verification progress', async t => {
+  const server = await createServer({logLevel: 'error', server: {host: '127.0.0.1', port: 0}, plugins: [{
+    name: 'installer-progress-fixture',
+    configureServer(vite) {
+      vite.middlewares.use(async (req, res, next) => {
+        if (req.url !== '/__installer-progress') return next();
+        res.setHeader('content-type', 'text/html');
+        res.end(await vite.transformIndexHtml(req.url, `<!doctype html><html><body><div id="root"></div><script type="module">
+          import React, {useState} from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {ReleaseDownload} from '/src/components/ReleaseDownload.tsx';
+          import '/src/styles.css';
+          const size = 8 * 1024 ** 2;
+          window.commands = [];
+          window.__TAURI_INTERNALS__ = {invoke: async (command, args) => {
+            if (command === 'list_historical_installers') return [{key:'windows-x64', label:'Windows x64', size}];
+            window.commands.push([command, args]);
+            if (command === 'pause_historical_installer') window.report(args.operationId, 3 * 1024 ** 2, args.paused ? '下载已暂停' : '下载历史版本安装包');
+            if (command === 'cancel_task') window.cancelDownload();
+            return true;
+          }};
+          let operationId = 0;
+          function download(version, platform, onStart) {
+            onStart(++operationId);
+            return new Promise((resolve, reject) => {
+              window.completeDownload = resolve;
+              window.failDownload = () => reject(new Error('安装包回读校验未通过'));
+              window.cancelDownload = () => reject('任务已取消');
+            });
+          }
+          function App() {
+            const [progress, setProgress] = useState(null);
+            window.report = (operationId, bytesDone, phase = '下载历史版本安装包', task = 'update-history') =>
+              setProgress({operationId, bytesDone, totalBytes:size, phase, task});
+            return React.createElement(ReleaseDownload, {version:'1.20.5', current:true, busy:false, progress, onDownload:download});
+          }
+          createRoot(document.getElementById('root')).render(React.createElement(App));
+        </script></body></html>`));
+      });
+    },
+  }]});
+  await server.listen();
+  t.after(() => server.close());
+  const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM ?? chromium.executablePath(), headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(server.resolvedUrls.local[0] + '__installer-progress');
+  await page.getByRole('button', {name: '下载安装包', exact: true}).click();
+  const installer = page.getByRole('button', {name: /Windows x64/});
+  const bar = page.getByRole('progressbar', {name: '安装包下载进度'});
+  await installer.click();
+  await page.getByText('正在准备下载安装包…', {exact: true}).waitFor();
+  await page.evaluate(() => window.report(99, 1024 ** 2));
+  await page.evaluate(() => window.report(1, 1024 ** 2, '扫描中', 'scan'));
+  assert.equal(await bar.count(), 0);
+  await page.evaluate(() => window.report(1, 3 * 1024 ** 2));
+  await page.getByText('3.0 MB / 8.0 MB', {exact: true}).waitFor();
+  await page.getByText('37%', {exact: true}).waitFor();
+  assert.equal(await bar.getAttribute('value'), String(3 * 1024 ** 2));
+  assert.equal(await installer.isDisabled(), true);
+  const pause = page.getByRole('button', {name: '暂停下载'});
+  const resume = page.getByRole('button', {name: '继续下载'});
+  const cancel = page.getByRole('button', {name: '取消下载'});
+  await pause.click();
+  await page.getByText('下载已暂停', {exact: true}).waitFor();
+  assert.equal(await bar.getAttribute('value'), String(3 * 1024 ** 2));
+  await resume.click();
+  await page.getByText('正在下载 Windows x64 安装包…', {exact: true}).waitFor();
+  await page.evaluate(() => window.report(1, 8 * 1024 ** 2, '保存安装包到磁盘'));
+  await page.getByText('正在写入安装包…', {exact: true}).waitFor();
+  await page.evaluate(() => window.report(1, 2 * 1024 ** 2, '校验安装包'));
+  await page.getByText('正在校验安装包…', {exact: true}).waitFor();
+  await page.getByText('25%', {exact: true}).waitFor();
+  const verification = page.getByRole('progressbar', {name: '安装包校验进度'});
+  assert.equal(await verification.getAttribute('value'), String(2 * 1024 ** 2));
+  assert.equal(await pause.count(), 0);
+  assert.equal(await cancel.isEnabled(), true);
+  assert.equal(await page.getByText(/已保存并校验/).count(), 0);
+  await page.evaluate(() => window.failDownload());
+  const error = page.getByRole('alert');
+  await error.waitFor();
+  assert.match(await error.innerText(), /安装包回读校验未通过/);
+  await bar.waitFor({state: 'detached'});
+  await installer.click();
+  await page.getByText('正在准备下载安装包…', {exact: true}).waitFor();
+  assert.equal(await bar.count(), 0);
+  await page.evaluate(() => window.report(2, 3 * 1024 ** 2));
+  await pause.click();
+  await resume.waitFor();
+  await cancel.click();
+  await page.getByText('下载已取消', {exact: true}).waitFor();
+  await bar.waitFor({state: 'detached'});
+  assert.deepEqual(await page.evaluate(() => window.commands), [
+    ['pause_historical_installer', {operationId: 1, paused: true}],
+    ['pause_historical_installer', {operationId: 1, paused: false}],
+    ['pause_historical_installer', {operationId: 2, paused: true}],
+    ['cancel_task', {operationId: 2}],
+  ]);
+  await installer.click();
+  await page.getByText('正在准备下载安装包…', {exact: true}).waitFor();
+  await page.evaluate(() => window.completeDownload('C:/Downloads/setup.exe'));
+  await page.getByRole('button', {name: '打开所在位置'}).waitFor();
+  assert.equal(await bar.count(), 0);
+  assert.equal(await page.getByRole('alert').count(), 0);
+});
