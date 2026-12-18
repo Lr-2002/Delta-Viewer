@@ -872,7 +872,7 @@ test("ephemeral Ubuntu runners select a reachable signed archive mirror", async 
 
   for (const name of ["ci.yml","release.yml"]) {
     const workflow=await readFile(path.join(root,".github/workflows",name),"utf8");
-    assert.match(workflow,/sudo python3 scripts\/configure-ubuntu-archive\.py --archive-url https:\/\/mirrors\.edge\.kernel\.org\/ubuntu/);
+    assert.match(workflow,/sudo python3 scripts\/configure-ubuntu-archive\.py\s*\n/);
     assert.match(workflow,/Acquire::Retries "1"/);
     assert.match(workflow,/Acquire::https::Timeout "30"/);
     assert.match(workflow,/99-delta-bounded-downloads[^\n]*\n\s+sudo apt-get update/);

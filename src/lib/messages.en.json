@@ -2857,6 +2857,8 @@
   "下载已暂停": "Download paused",
   "保存安装包到磁盘": "Save installer to disk",
   "正在写入安装包…": "Writing installer to disk…",
+  "历史安装包显示下载进度，支持暂停、续传和取消，并分阶段显示写盘和回读校验。优化 SHA-256 校验速度。": "Historical installers show download progress and support pause, resume, and cancel. Disk writes and faster SHA-256 readback verification have separate progress stages.",
+  "Ubuntu 持续集成和安装包构建会自动选择可达的依赖镜像，降低固定镜像超时导致的发布中断。": "Ubuntu CI and installer builds automatically choose an accessible dependency mirror to reduce release interruptions caused by mirror timeouts.",
   "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。": "Historical installer downloads can be paused, resumed, or cancelled. Verification is faster and shows its progress.",
   "历史版本的安装包下载显示实时进度、文件大小和校验状态。": "Historical installer downloads show live progress, file sizes, and verification status.",
   "历史版本的安装包下载显示已下载大小、总大小和百分比，下载完成后显示校验状态。": "Historical installer downloads show the transferred size, total size, and percentage, followed by verification status.",
