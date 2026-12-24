@@ -116,6 +116,16 @@ if ! printf '%s\n' "$encoder_output" | grep -Eq '^[[:space:]]*[A-Z.]{6}[[:space:
   echo "FFmpeg does not provide the required mpeg4 encoder." >&2
   exit 1
 fi
+bsf_output="$("$source_path" -hide_banner -bsfs 2>&1)"
+if ! printf '%s\n' "$bsf_output" | grep -Fxq 'trace_headers'; then
+  echo "FFmpeg does not provide the required trace_headers bitstream filter." >&2
+  exit 1
+fi
+demuxer_output="$("$source_path" -hide_banner -demuxers 2>&1)"
+if ! printf '%s\n' "$demuxer_output" | grep -Eq '^[[:space:]]*D[[:space:]]+h264([[:space:]]|$)'; then
+  echo "FFmpeg does not provide the required raw H.264 demuxer." >&2
+  exit 1
+fi
 
 machine="$(uname -m)"
 file_output="$(file "$source_path")"

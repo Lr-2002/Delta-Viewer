@@ -53,7 +53,9 @@ async function main() {
     requireCondition(deb.depends.includes(dependency), `Linux deb dependency is missing: ${dependency}`);
   }
   requireCondition(
-    bundle.resources?.["resources/bin/ffmpeg"] === "bin/ffmpeg" &&
+    bundle.resources?.["resources/bin/dohc-video-recovery"] === "bin/dohc-video-recovery" &&
+      bundle.resources?.["resources/bin/ffmpeg"] === "bin/ffmpeg" &&
+      bundle.resources?.["resources/licenses/Video-Recovery.txt"] === "licenses/Video-Recovery.txt" &&
       bundle.resources?.["resources/licenses/FFmpeg.txt"] === "licenses/FFmpeg.txt" &&
       bundle.resources?.["resources/ffmpeg-manifest.json"] === "ffmpeg-manifest.json",
     "Linux FFmpeg resource mappings are incomplete",

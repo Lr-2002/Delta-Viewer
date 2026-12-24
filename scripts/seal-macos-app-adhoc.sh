@@ -29,11 +29,12 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 app="$(cd "$(dirname "$app")" && pwd -P)/$(basename "$app")"
 main_binary="$app/Contents/MacOS/dohc-viewer"
 ffmpeg="$app/Contents/Resources/bin/ffmpeg"
+recovery_tool="$app/Contents/Resources/bin/dohc-video-recovery"
 manifest="$app/Contents/Resources/ffmpeg-manifest.json"
-for file in "$main_binary" "$ffmpeg" "$manifest"; do
+for file in "$main_binary" "$ffmpeg" "$recovery_tool" "$manifest"; do
   [[ -f "$file" && -s "$file" ]] || { echo "Missing app resource: $file" >&2; exit 1; }
 done
-[[ -x "$main_binary" && -x "$ffmpeg" ]] || { echo "App executables are not executable" >&2; exit 1; }
+[[ -x "$main_binary" && -x "$ffmpeg" && -x "$recovery_tool" ]] || { echo "App executables are not executable" >&2; exit 1; }
 
 bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")"
 [[ "$expected_bundle_id" == "com.dohc.viewer" || "$expected_bundle_id" == "com.dohc.viewer.dev" ]] || exit 2
@@ -47,6 +48,7 @@ manifest_ffmpeg_sha="$(jq -er '.sha256 | ascii_downcase | select(test("^[0-9a-f]
 }
 
 codesign --force --sign - --timestamp=none "$ffmpeg"
+codesign --force --sign - --options runtime --timestamp=none "$recovery_tool"
 sealed_ffmpeg_sha="$(shasum -a 256 "$ffmpeg" | awk '{print $1}')"
 temporary_manifest="$(mktemp "$manifest.partial.XXXXXX")"
 cleanup() {
@@ -69,7 +71,7 @@ codesign --force --sign - --options runtime --timestamp=none "$main_binary"
 codesign --force --sign - --options runtime --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=4 "$app"
 
-for target in "$app" "$main_binary" "$ffmpeg"; do
+for target in "$app" "$main_binary" "$ffmpeg" "$recovery_tool"; do
   details="$(codesign -dv --verbose=4 "$target" 2>&1)"
   printf '%s\n' "$details" | grep -Fx 'Signature=adhoc' >/dev/null || {
     echo "Expected an ad-hoc signature: $target" >&2

@@ -69,10 +69,16 @@ try {
   }
 
   $ExtractedFfmpeg = @(Get-ChildItem -LiteralPath $ExtractRoot -Recurse -File -Filter "ffmpeg.exe")
+  $ExtractedRecoveryTools = @(Get-ChildItem -LiteralPath $ExtractRoot -Recurse -File -Filter "dohc-video-recovery.exe")
+  $ExtractedRecoveryLicenses = @(Get-ChildItem -LiteralPath $ExtractRoot -Recurse -File -Filter "Video-Recovery.txt")
   $ExtractedManifests = @(Get-ChildItem -LiteralPath $ExtractRoot -Recurse -File -Filter "ffmpeg-manifest.json")
   $ExtractedLicenses = @(Get-ChildItem -LiteralPath $ExtractRoot -Recurse -File -Filter "FFmpeg.txt")
-  if ($ExtractedFfmpeg.Count -ne 1 -or $ExtractedManifests.Count -ne 1 -or $ExtractedLicenses.Count -ne 1) {
-    throw "NSIS does not contain exactly one FFmpeg binary, manifest, and license bundle"
+  if ($ExtractedFfmpeg.Count -ne 1 -or $ExtractedRecoveryTools.Count -ne 1 -or $ExtractedRecoveryLicenses.Count -ne 1 -or $ExtractedManifests.Count -ne 1 -or $ExtractedLicenses.Count -ne 1) {
+    throw "NSIS does not contain the required recovery tool, FFmpeg binary, manifest, and license bundle"
+  }
+  $RecoveryHelp = (& $ExtractedRecoveryTools[0].FullName --help 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $RecoveryHelp -notmatch "--expected-frames") {
+    throw "Bundled video recovery tool failed its CLI smoke test"
   }
   $FfmpegManifest = Get-Content -LiteralPath $ExtractedManifests[0].FullName -Raw | ConvertFrom-Json
   if ($FfmpegManifest.platform -ne "win32-x64" -or $FfmpegManifest.portable -ne $true) {
@@ -81,6 +87,14 @@ try {
   $FfmpegSha = Get-LowerSha256 -Path $ExtractedFfmpeg[0].FullName
   if ($FfmpegSha -ne $FfmpegManifest.sha256.ToLowerInvariant()) {
     throw "Embedded FFmpeg hash does not match its manifest"
+  }
+  $FfmpegBitstreamFilters = (& $ExtractedFfmpeg[0].FullName -hide_banner -bsfs 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $FfmpegBitstreamFilters -notmatch "(?m)^trace_headers$") {
+    throw "Embedded FFmpeg is missing the trace_headers filter"
+  }
+  $FfmpegDemuxers = (& $ExtractedFfmpeg[0].FullName -hide_banner -demuxers 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $FfmpegDemuxers -notmatch "(?m)^\s*D\s+h264(?:\s|$)") {
+    throw "Embedded FFmpeg is missing the raw H.264 demuxer"
   }
   $FfmpegLicenseSha = Get-LowerSha256 -Path $ExtractedLicenses[0].FullName
   $FfmpegManifestSha = Get-LowerSha256 -Path $ExtractedManifests[0].FullName
@@ -91,6 +105,12 @@ try {
   $InstalledFfmpeg = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -File -Filter "ffmpeg.exe")
   if ($InstalledFfmpeg.Count -ne 1 -or (Get-LowerSha256 -Path $InstalledFfmpeg[0].FullName) -ne $FfmpegSha) {
     throw "Installed FFmpeg resource is missing or has the wrong hash"
+  }
+  $InstalledRecoveryTools = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -File -Filter "dohc-video-recovery.exe")
+  if ($InstalledRecoveryTools.Count -ne 1) { throw "Installed video recovery tool is missing" }
+  $InstalledRecoveryHelp = (& $InstalledRecoveryTools[0].FullName --help 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $InstalledRecoveryHelp -notmatch "--expected-frames") {
+    throw "Installed video recovery tool failed its CLI smoke test"
   }
   $InstalledApps = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -File -Filter "dohc-viewer.exe")
   if ($InstalledApps.Count -ne 1) { throw "Could not identify exactly one installed Delta Viewer executable" }
@@ -170,6 +190,12 @@ try {
       licenseSha256 = $FfmpegLicenseSha
       manifestSha256 = $FfmpegManifestSha
       portable = $true
+    }
+    videoRecovery = [ordered]@{
+      bundled = $true
+      sizeBytes = (Get-Item -LiteralPath $InstalledRecoveryTools[0].FullName).Length
+      licenseSha256 = Get-LowerSha256 -Path $ExtractedRecoveryLicenses[0].FullName
+      cliSmokePassed = $true
     }
     webview2 = [ordered]@{
       offlineInstallerVerified = $true

@@ -10,6 +10,7 @@ import {DeviceRuntimePanel} from "./DeviceRuntimePanel";
 import {DevicePageView} from "./DevicePageView";
 import {DeviceOtaPanel} from "./DeviceOtaPanel";
 import {DiagnosticLogPanel} from "./DiagnosticLogPanel";
+import {VideoRecoveryWorkspace} from "./VideoRecoveryWorkspace";
 
 type Operation={id:number;finish:()=>void};
 interface Props {section:ManagerSection;navigationRevision?:number;busy:boolean;beginOperation:()=>Operation|null;onNavigate:(section:ManagerSection)=>void}
@@ -117,7 +118,7 @@ export function ManagerWorkspace({section,navigationRevision=0,busy,beginOperati
   const connectionLabel=connected?"已连接 D1":availability?.error?.message??linkSummary(availability?.linkDiscovery??null);
   useEffect(()=>{setPageView(null);},[section,navigationRevision]);
   useEffect(()=>{
-    if(section==="data"||pageView||working!==null||apConfiguration||(connectionMode!=="type_c"&&!pageRequest))return;
+    if(section==="data"||section==="video-recovery"||pageView||working!==null||apConfiguration||(connectionMode!=="type_c"&&!pageRequest))return;
     let active=true;
     let timer:ReturnType<typeof setTimeout>|undefined;
     async function refresh(){
@@ -145,7 +146,7 @@ export function ManagerWorkspace({section,navigationRevision=0,busy,beginOperati
     void refresh();return()=>{active=false;clearTimeout(timer);};
   },[section,interfaceId,working,connectionMode,apAddress,pageView,pageRequest,runtimeRevision,apConfiguration]);
   useEffect(()=>{
-    if(!availability||connectionMode!=="type_c"||section==="data"||pageView||busy||working||!isTauriRuntime()||availability.linkDiscovery.platform!=="windows")return;
+    if(!availability||connectionMode!=="type_c"||section==="data"||section==="video-recovery"||pageView||busy||working||!isTauriRuntime()||availability.linkDiscovery.platform!=="windows")return;
     const links=availability.linkDiscovery.candidates;
     for(const id of usbRenewals.current)if(!links.some(link=>link.interfaceId===id&&link.state!=="link_down"))usbRenewals.current.delete(id);
     const link=links.find(value=>value.interfaceId===(interfaceId??availability.selectedInterfaceId))??(links.length===1?links[0]:undefined);
@@ -161,7 +162,7 @@ export function ManagerWorkspace({section,navigationRevision=0,busy,beginOperati
     return()=>clearTimeout(timer);
   },[availability,connectionMode,section,pageView,busy,working,interfaceId]);
   useEffect(()=>{
-    if(connectionMode!=="ap"||section==="data"||pageView||working)return;
+    if(connectionMode!=="ap"||section==="data"||section==="video-recovery"||pageView||working)return;
     let active=true;let timer:ReturnType<typeof setTimeout>|undefined;
     const update=async(showLoading:boolean)=>{
       if(!active)return;
@@ -245,7 +246,7 @@ export function ManagerWorkspace({section,navigationRevision=0,busy,beginOperati
     }catch(cause){setError(errorText(cause));}finally{setWifiPassword("");operation.current=null;owner.finish();setWorking(null);}
   }
   useEffect(()=>{
-    if(!pageRequest||pageView||section==="data"||working||apConfiguration)return;
+    if(!pageRequest||pageView||section==="data"||section==="video-recovery"||working||apConfiguration)return;
     const request=pageRequest;
     let active=true,timer:ReturnType<typeof setTimeout>|undefined;
     async function refresh(){
@@ -266,6 +267,7 @@ export function ManagerWorkspace({section,navigationRevision=0,busy,beginOperati
     void refresh();return()=>{active=false;clearTimeout(timer);};
   },[pageRequest,pageView,section,working,runtimeRevision,apConfiguration]);
   if(section==="data")return null;
+  if(section==="video-recovery")return <VideoRecoveryWorkspace busy={busy} beginOperation={beginOperation}/>;
   if(pageView&&(section==="home"||section==="device"))return <><DevicePageView page={pageView} busy={working!==null} showConnectionMode={section==="device"||apConfiguration} connectionModeLabel={apConfiguration?"热点配置模式 · 配网与应用升级":connectionMode==="ap"?"设备热点（AP）":connectionMode==="type_c"?"Type-C 连接":"局域网 IP"} onBack={()=>{requestGeneration.current++;setPageView(null);onNavigate(apConfiguration?"home":"device");}} onRefresh={()=>{if(pageRequest)void openPage(pageRequest);}} otaPanel={<DeviceOtaPanel request={pageRequest} connected={true} busy={disabled} beginOperation={beginOperation} onError={setError}/>}/>{tr(error&&<ManagerErrorToast message={tr(error)} onDismiss={()=>setError("")}/>)}</>;
   const limited=observation?.cameraPortLimited??false;
   const counts=Object.fromEntries(resultOrder.map(status=>[status,run?.checks.filter(check=>check.status===status).length??0]));

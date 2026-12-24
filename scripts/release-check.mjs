@@ -315,6 +315,15 @@ async function verifyStagedFfmpeg(allowNonportable) {
   if (manifest.encoder !== "mpeg4") {
     throw new Error("staged FFmpeg must declare the mpeg4 encoder");
   }
+  const stagedFfmpeg = path.join(resources, expectedBinary);
+  const bitstreamFilters = captureRequired(stagedFfmpeg, ["-hide_banner", "-bsfs"]);
+  if (!bitstreamFilters.split(/\r?\n/).includes("trace_headers")) {
+    throw new Error("staged FFmpeg must provide the trace_headers bitstream filter");
+  }
+  const demuxers = captureRequired(stagedFfmpeg, ["-hide_banner", "-demuxers"]);
+  if (!/^\s*D\s+h264(?:\s|$)/m.test(demuxers)) {
+    throw new Error("staged FFmpeg must provide the raw H.264 demuxer");
+  }
   if (!/^https:\/\//i.test(manifest.sourceUrl)) {
     throw new Error("FFmpeg sourceUrl must use HTTPS");
   }
@@ -398,6 +407,34 @@ async function verifyStagedFfmpeg(allowNonportable) {
   };
 }
 
+async function verifyStagedVideoRecoveryTool() {
+  const name = process.platform === "win32" ? "dohc-video-recovery.exe" : "dohc-video-recovery";
+  const executable = path.join(root, "src-tauri/resources/bin", name);
+  const info = await stat(executable);
+  const license = path.join(root, "src-tauri/resources/licenses/Video-Recovery.txt");
+  const licenseInfo = await stat(license);
+  if (!licenseInfo.isFile() || licenseInfo.size === 0) {
+    throw new Error("video recovery runtime licenses are missing");
+  }
+  if (!info.isFile() || info.size < 1024 * 1024) {
+    throw new Error("self-contained video recovery executable is missing or implausibly small");
+  }
+  if (process.platform !== "win32" && (info.mode & 0o111) === 0) {
+    throw new Error("self-contained video recovery executable is not executable");
+  }
+  const help = captureRequired(executable, ["--help"], 1024 * 1024);
+  if (!help.includes("--expected-frames") || !help.includes("--fallback-fps")) {
+    throw new Error("video recovery executable is not the expected recovery CLI");
+  }
+  return {
+    fileName: name,
+    sizeBytes: info.size,
+    licenseFile: "licenses/Video-Recovery.txt",
+    selfContained: true,
+    smoke: "--help passed",
+  };
+}
+
 async function findBundleArtifacts(notBefore) {
   const base = path.join(root, "src-tauri/target/debug/bundle");
   const artifacts = [];
@@ -439,13 +476,17 @@ async function verifyMacApp(appPath, expectedVersion, dependency) {
   const executable = path.join(contents, "MacOS/dohc-viewer");
   const resources = path.join(contents, "Resources");
   const binary = path.join(resources, "bin/ffmpeg");
+  const recoveryTool = path.join(resources, "bin/dohc-video-recovery");
   const license = path.join(resources, "licenses/FFmpeg.txt");
   const manifest = path.join(resources, "ffmpeg-manifest.json");
-  const [appInfo, executableInfo, binaryInfo, binaryHash, licenseHash, manifestHash] =
+  const recoveryLicense = path.join(resources, "licenses/Video-Recovery.txt");
+  const [appInfo, executableInfo, binaryInfo, recoveryToolInfo, recoveryLicenseInfo, binaryHash, licenseHash, manifestHash] =
     await Promise.all([
       stat(appPath),
       stat(executable),
       stat(binary),
+      stat(recoveryTool),
+      stat(recoveryLicense),
       sha256(binary),
       sha256(license),
       sha256(manifest),
@@ -458,6 +499,15 @@ async function verifyMacApp(appPath, expectedVersion, dependency) {
   }
   if (!binaryInfo.isFile() || (binaryInfo.mode & 0o111) === 0) {
     throw new Error("bundled FFmpeg is missing or not executable");
+  }
+  if (!recoveryToolInfo.isFile() || (recoveryToolInfo.mode & 0o111) === 0) {
+    throw new Error("bundled video recovery executable is missing or not executable");
+  }
+  if (!recoveryLicenseInfo.isFile() || recoveryLicenseInfo.size === 0) {
+    throw new Error("video recovery runtime licenses are missing from the macOS app");
+  }
+  if (!captureRequired(recoveryTool, ["--help"], 1024 * 1024).includes("--expected-frames")) {
+    throw new Error("bundled video recovery executable failed its CLI smoke test");
   }
   if (binaryHash !== dependency.sha256) {
     throw new Error("bundled FFmpeg hash differs from the staged dependency");
@@ -545,11 +595,15 @@ async function verifyLinuxDeb(debPath, dependency) {
     const executable = path.join(extractRoot, "usr/bin/dohc-viewer");
     const resources = path.join(extractRoot, "usr/lib/Delta Viewer");
     const binary = path.join(resources, "bin/ffmpeg");
+    const recoveryTool = path.join(resources, "bin/dohc-video-recovery");
+    const recoveryLicense = path.join(resources, "licenses/Video-Recovery.txt");
     const license = path.join(resources, "licenses/FFmpeg.txt");
     const manifest = path.join(resources, "ffmpeg-manifest.json");
-    const [executableInfo, binaryInfo, binaryHash, licenseHash, manifestHash] = await Promise.all([
+    const [executableInfo, binaryInfo, recoveryToolInfo, recoveryLicenseInfo, binaryHash, licenseHash, manifestHash] = await Promise.all([
       stat(executable),
       stat(binary),
+      stat(recoveryTool),
+      stat(recoveryLicense),
       sha256(binary),
       sha256(license),
       sha256(manifest),
@@ -559,6 +613,15 @@ async function verifyLinuxDeb(debPath, dependency) {
     }
     if (!binaryInfo.isFile() || (binaryInfo.mode & 0o111) === 0) {
       throw new Error("Linux Debian FFmpeg is missing or not executable");
+    }
+    if (!recoveryToolInfo.isFile() || (recoveryToolInfo.mode & 0o111) === 0) {
+      throw new Error("Linux Debian recovery executable is missing or not executable");
+    }
+    if (!recoveryLicenseInfo.isFile() || recoveryLicenseInfo.size === 0) {
+      throw new Error("Linux Debian video recovery runtime licenses are missing");
+    }
+    if (!captureRequired(recoveryTool, ["--help"], 1024 * 1024).includes("--expected-frames")) {
+      throw new Error("Linux Debian recovery executable failed its CLI smoke test");
     }
     if (binaryHash !== dependency.sha256) throw new Error("Linux Debian FFmpeg hash differs from staged dependency");
     if (licenseHash !== dependency.licenseSha256) throw new Error("Linux Debian FFmpeg license differs from staged dependency");
@@ -760,6 +823,10 @@ async function main() {
     }
 
     if (options.bundle) {
+      const recoveryTool = await recordCheck(report, "self-contained video recovery tool", () =>
+        verifyStagedVideoRecoveryTool(),
+      );
+      report.videoRecovery = recoveryTool;
       const dependency = await recordCheck(report, "staged FFmpeg", () =>
         verifyStagedFfmpeg(options.allowNonportableBundle),
       );

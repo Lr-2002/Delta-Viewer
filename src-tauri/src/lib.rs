@@ -60,6 +60,7 @@ mod updater;
 mod user_center;
 mod validation;
 mod validation_cache;
+mod video_recovery;
 mod workspace_mode;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -686,6 +687,41 @@ async fn d1_run_diagnostics(
         .remember(&owner, result.clone())
         .map_err(|error| error.to_string())?;
     Ok(result)
+}
+
+#[tauri::command]
+async fn video_recovery_environment(
+    app: AppHandle,
+    auth: State<'_, AuthState>,
+) -> Result<video_recovery::RecoveryEnvironment, String> {
+    auth.require_user().map_err(|error| error.to_string())?;
+    Ok(video_recovery::environment(&app))
+}
+
+#[tauri::command]
+async fn run_video_recovery(
+    app: AppHandle,
+    auth: State<'_, AuthState>,
+    control: State<'_, TaskControl>,
+    request: video_recovery::RecoveryRequest,
+    operation_id: u64,
+) -> Result<video_recovery::RecoveryResult, String> {
+    let user = auth.require_user().map_err(|error| error.to_string())?;
+    let task = control
+        .start(operation_id)
+        .map_err(|error| error.to_string())?;
+    let cancelled = task.cancelled();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _task = task;
+        video_recovery::run(&app, request, operation_id, cancelled)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if auth.require_user().map_err(|error| error.to_string())? != user {
+        return Err("当前登录账号已变化，请重新确认恢复任务结果。".into());
+    }
+    result
 }
 
 #[tauri::command]
@@ -3461,6 +3497,8 @@ pub fn run() {
             d1_device_page_request,
             d1_device_page_read_batch,
             d1_run_diagnostics,
+            video_recovery_environment,
+            run_video_recovery,
             d1_ota_service,
             d1_ota_preview,
             d1_ota_submit,

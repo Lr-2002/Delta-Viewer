@@ -354,6 +354,22 @@ jobs:
             -BuildId $env:FFMPEG_BUILD_ID `
             -ReviewedPortable
 
+      - name: Build bundled Windows video recovery tool
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $BuildEnvironment = Join-Path $env:RUNNER_TEMP "video-recovery-build"
+          py -3 -m venv $BuildEnvironment
+          $Python = Join-Path $BuildEnvironment "Scripts\python.exe"
+          & $Python -m pip install --disable-pip-version-check --require-hashes -r requirements-video-recovery-build.txt
+          if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned video recovery builder" }
+          & $Python scripts/build-video-recovery-tool.py
+          if ($LASTEXITCODE -ne 0) { throw "Could not build the Windows video recovery tool" }
+          $env:DOHC_RECOVERY = Join-Path $env:GITHUB_WORKSPACE "src-tauri\resources\bin\dohc-video-recovery.exe"
+          $env:DOHC_FFMPEG = Join-Path $env:GITHUB_WORKSPACE "src-tauri\resources\bin\ffmpeg.exe"
+          $env:DOHC_TEST_FFMPEG = $env:DOHC_FFMPEG
+          py -3 scripts/video-recovery.test.py
+
       - name: Create separate Windows installer and updater configurations
         shell: pwsh
         run: |
@@ -458,10 +474,16 @@ jobs:
           }
           $apps = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter "dohc-viewer.exe")
           $ffmpegs = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter "ffmpeg.exe")
+          $recoveryTools = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter "dohc-video-recovery.exe")
+          $recoveryLicenses = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter "Video-Recovery.txt")
           $manifests = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter "ffmpeg-manifest.json")
           $licenses = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter "FFmpeg.txt")
-          if ($apps.Count -ne 1 -or $ffmpegs.Count -ne 1 -or $manifests.Count -ne 1 -or $licenses.Count -ne 1) {
-            throw "NSIS updater is missing the application or reviewed FFmpeg resources"
+          if ($apps.Count -ne 1 -or $ffmpegs.Count -ne 1 -or $recoveryTools.Count -ne 1 -or $recoveryLicenses.Count -ne 1 -or $manifests.Count -ne 1 -or $licenses.Count -ne 1) {
+            throw "NSIS updater is missing the application, recovery tool or reviewed FFmpeg resources"
+          }
+          $RecoveryHelp = (& $recoveryTools[0].FullName --help 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $RecoveryHelp -notmatch "--expected-frames") {
+            throw "NSIS updater video recovery tool failed its CLI smoke test"
           }
           $updaterAuthenticode = Get-AuthenticodeSignature -LiteralPath $updaters[0].FullName
           $appAuthenticode = Get-AuthenticodeSignature -LiteralPath $apps[0].FullName
@@ -574,6 +596,20 @@ jobs:
             --source-url "$FFMPEG_SOURCE_URL" \
             --source-revision "$FFMPEG_SOURCE_REVISION" \
             --build-id "$FFMPEG_BUILD_ID"
+
+      - name: Build bundled macOS video recovery tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/video-recovery-build"
+          "$RUNNER_TEMP/video-recovery-build/bin/python" -m pip install --disable-pip-version-check --require-hashes -r requirements-video-recovery-build.txt
+          "$RUNNER_TEMP/video-recovery-build/bin/python" scripts/build-video-recovery-tool.py
+          DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
+          DOHC_TEST_FFMPEG="$(command -v ffmpeg)" \
+          python3 scripts/video-recovery.test.py
+          DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
+          DOHC_FFMPEG="$PWD/src-tauri/resources/bin/ffmpeg" \
+          python3 scripts/video-recovery.test.py
 
       - name: Build ad-hoc-sealed app and headless DMG
         shell: bash
@@ -741,6 +777,18 @@ jobs:
             --source-url "$FFMPEG_SOURCE_URL" \
             --source-revision "$FFMPEG_SOURCE_REVISION" \
             --build-id "$FFMPEG_BUILD_ID"
+
+      - name: Build bundled Linux video recovery tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/video-recovery-build"
+          "$RUNNER_TEMP/video-recovery-build/bin/python" -m pip install --disable-pip-version-check --require-hashes -r requirements-video-recovery-build.txt
+          "$RUNNER_TEMP/video-recovery-build/bin/python" scripts/build-video-recovery-tool.py
+          DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
+          DOHC_FFMPEG="$PWD/src-tauri/resources/bin/ffmpeg" \
+          DOHC_TEST_FFMPEG="$(command -v ffmpeg)" \
+          python3 scripts/video-recovery.test.py
 
       - name: Build unsigned Linux Debian package
         run: pnpm tauri build --ci --bundles deb --no-sign

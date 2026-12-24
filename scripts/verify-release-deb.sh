@@ -116,10 +116,12 @@ installed_files="$temporary_root/installed-files.txt"
 dpkg-query -L "$package_name" > "$installed_files"
 binary_path="$(awk '$0 == "/usr/bin/dohc-viewer" { print; exit }' "$installed_files")"
 manifest_path="$(awk '/\/ffmpeg-manifest\.json$/ { print; exit }' "$installed_files")"
+recovery_tool_path="$(awk '/\/dohc-video-recovery$/ { print; exit }' "$installed_files")"
+recovery_license_path="$(awk '/\/Video-Recovery\.txt$/ { print; exit }' "$installed_files")"
 desktop_path="$(awk '/\/usr\/share\/applications\/.*\.desktop$/ { print; exit }' "$installed_files")"
 metainfo_path="$(awk '$0 == "/usr/share/metainfo/com.dohc.viewer.metainfo.xml" { print; exit }' "$installed_files")"
 icon_path="$(awk '/\/usr\/share\/icons\/hicolor\/128x128\/apps\/.*\.png$/ { print; exit }' "$installed_files")"
-for installed_path in "$binary_path" "$manifest_path" "$desktop_path" "$metainfo_path" "$icon_path"; do
+for installed_path in "$binary_path" "$manifest_path" "$recovery_tool_path" "$recovery_license_path" "$desktop_path" "$metainfo_path" "$icon_path"; do
   [[ -n "$installed_path" && -f "$installed_path" ]] || {
     echo "Installed Debian package is missing a required application file" >&2
     cat "$installed_files" >&2
@@ -140,6 +142,16 @@ if grep -q 'not found' "$ldd_output"; then
 fi
 
 resource_root="$(dirname "$manifest_path")"
+recovery_tool="$resource_root/bin/dohc-video-recovery"
+[[ -x "$recovery_tool" && -s "$recovery_tool" ]] || {
+  echo "Installed Debian package is missing the bundled video recovery tool" >&2
+  exit 1
+}
+recovery_license_sha256="$(sha256sum "$recovery_license_path" | awk '{print $1}')"
+"$recovery_tool" --help | grep -F -- '--expected-frames' >/dev/null || {
+  echo "Bundled video recovery tool failed its CLI smoke test" >&2
+  exit 1
+}
 ffmpeg_path="$resource_root/bin/ffmpeg"
 license_path="$resource_root/licenses/FFmpeg.txt"
 [[ -x "$ffmpeg_path" && -s "$license_path" ]] || {
@@ -172,6 +184,14 @@ manifest_sha256="$(sha256sum "$manifest_path" | awk '{print $1}')"
     echo "Bundled FFmpeg does not provide the mpeg4 encoder" >&2
     exit 1
   }
+"$ffmpeg_path" -hide_banner -bsfs 2>&1 | grep -Fx 'trace_headers' >/dev/null || {
+  echo "Bundled FFmpeg does not provide the trace_headers filter" >&2
+  exit 1
+}
+"$ffmpeg_path" -hide_banner -demuxers 2>&1 | grep -Eq '^[[:space:]]*D[[:space:]]+h264([[:space:]]|$)' || {
+  echo "Bundled FFmpeg does not provide the raw H.264 demuxer" >&2
+  exit 1
+}
 
 startup_log="$temporary_root/startup.log"
 set +e
@@ -213,6 +233,8 @@ REPORT_FFMPEG_SOURCE_ARCHIVE_SHA256="$source_archive_sha256" \
 REPORT_FFMPEG_SOURCE_REVISION="$source_revision" \
 REPORT_FFMPEG_LICENSE_SHA256="$license_sha256" \
 REPORT_FFMPEG_MANIFEST_SHA256="$manifest_sha256" \
+REPORT_VIDEO_RECOVERY_SIZE="$(stat -c '%s' "$recovery_tool")" \
+REPORT_VIDEO_RECOVERY_LICENSE_SHA256="$recovery_license_sha256" \
 node <<'NODE'
 const fs = require("node:fs");
 const report = {
@@ -267,6 +289,12 @@ const report = {
     codeSigned: false,
     signatureMode: "unsigned",
     trustedSignature: false
+  },
+  videoRecovery: {
+    bundled: true,
+    sizeBytes: Number(process.env.REPORT_VIDEO_RECOVERY_SIZE),
+    licenseSha256: process.env.REPORT_VIDEO_RECOVERY_LICENSE_SHA256,
+    cliSmokePassed: true
   }
 };
 fs.writeFileSync(process.env.REPORT_PATH, JSON.stringify(report, null, 2) + "\n", {

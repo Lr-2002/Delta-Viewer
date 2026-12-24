@@ -90,11 +90,12 @@ export TZ=UTC
     --disable-x86asm \
     --enable-ffmpeg \
     --enable-protocol=file,pipe \
-    --enable-demuxer=rawvideo,mov \
+    --enable-demuxer=rawvideo,h264,mov \
     --enable-muxer=mp4 \
     --enable-decoder=rawvideo,h264,hevc,mpeg4,mjpeg,aac \
     --enable-encoder=mpeg4,aac \
     --enable-parser=mjpeg,mpeg4video,h264,hevc,aac \
+    --enable-bsf=trace_headers \
     --enable-filter=format,scale,pad,setsar,setpts,aformat,aresample,atrim,asetpts,apad,anullsrc,concat
   make -j"$(nproc)" ffmpeg
 )
@@ -135,6 +136,14 @@ printf '%s\n' "$configuration_line" | grep -Eq -- '(^|[[:space:]])--enable-nonfr
 }
 "$binary" -hide_banner -encoders 2>&1 | grep -Eq '^[[:space:]]*[A-Z.]{6}[[:space:]]+mpeg4([[:space:]]|$)' || {
   echo "FFmpeg does not provide the required mpeg4 encoder" >&2
+  exit 1
+}
+"$binary" -hide_banner -bsfs 2>&1 | grep -Fx 'trace_headers' >/dev/null || {
+  echo "FFmpeg does not provide the trace_headers bitstream filter" >&2
+  exit 1
+}
+"$binary" -hide_banner -demuxers 2>&1 | grep -Eq '^[[:space:]]*D[[:space:]]+h264([[:space:]]|$)' || {
+  echo "FFmpeg does not provide the raw H.264 demuxer" >&2
   exit 1
 }
 

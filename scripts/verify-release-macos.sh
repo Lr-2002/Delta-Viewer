@@ -46,9 +46,11 @@ dmg="$(find "$bundle_root/dmg" -maxdepth 1 -type f -name '*.dmg' -print)"
 
 main_binary="$app/Contents/MacOS/dohc-viewer"
 bundled_ffmpeg="$app/Contents/Resources/bin/ffmpeg"
+bundled_recovery_tool="$app/Contents/Resources/bin/dohc-video-recovery"
 bundled_license="$app/Contents/Resources/licenses/FFmpeg.txt"
+recovery_license="$app/Contents/Resources/licenses/Video-Recovery.txt"
 bundled_manifest="$app/Contents/Resources/ffmpeg-manifest.json"
-for file in "$main_binary" "$bundled_ffmpeg" "$bundled_license" "$bundled_manifest"; do
+for file in "$main_binary" "$bundled_ffmpeg" "$bundled_recovery_tool" "$bundled_license" "$recovery_license" "$bundled_manifest"; do
   [[ -f "$file" && -s "$file" ]] || { echo "Missing bundle file: $file" >&2; exit 1; }
 done
 
@@ -64,6 +66,11 @@ expected_lipo_arch="x86_64"
 [[ "$arch" == "arm64" ]] && expected_lipo_arch="arm64"
 lipo -archs "$main_binary" | tr ' ' '\n' | grep -Fx "$expected_lipo_arch" >/dev/null
 lipo -archs "$bundled_ffmpeg" | tr ' ' '\n' | grep -Fx "$expected_lipo_arch" >/dev/null
+lipo -archs "$bundled_recovery_tool" | tr ' ' '\n' | grep -Fx "$expected_lipo_arch" >/dev/null
+"$bundled_recovery_tool" --help | grep -F -- '--expected-frames' >/dev/null || {
+  echo "Bundled video recovery executable failed its CLI smoke test" >&2
+  exit 1
+}
 
 ffmpeg_expected="$(jq -er '.sha256 | ascii_downcase | select(test("^[0-9a-f]{64}$"))' "$bundled_manifest")"
 ffmpeg_source_binary_sha="$(jq -er '.sourceBinarySha256 | ascii_downcase | select(test("^[0-9a-f]{64}$"))' "$bundled_manifest")"
@@ -86,10 +93,12 @@ manifest_sha="$(shasum -a 256 "$bundled_manifest" | awk '{print $1}')"
 codesign --verify --deep --strict --verbose=4 "$app"
 codesign --verify --strict --verbose=4 "$main_binary"
 codesign --verify --strict --verbose=4 "$bundled_ffmpeg"
+codesign --verify --strict --verbose=4 "$bundled_recovery_tool"
 app_sign_details="$(codesign -dv --verbose=4 "$app" 2>&1)"
 binary_sign_details="$(codesign -dv --verbose=4 "$main_binary" 2>&1)"
 ffmpeg_sign_details="$(codesign -dv --verbose=4 "$bundled_ffmpeg" 2>&1)"
-for details in "$app_sign_details" "$binary_sign_details" "$ffmpeg_sign_details"; do
+recovery_sign_details="$(codesign -dv --verbose=4 "$bundled_recovery_tool" 2>&1)"
+for details in "$app_sign_details" "$binary_sign_details" "$ffmpeg_sign_details" "$recovery_sign_details"; do
   printf '%s\n' "$details" | grep -Fx 'Signature=adhoc' >/dev/null || {
     echo "macOS app code is not ad-hoc signed" >&2
     exit 1

@@ -3,7 +3,9 @@
   "bundle": {
     "targets": ["nsis"],
     "resources": {
+      "resources/bin/dohc-video-recovery.exe": "bin/dohc-video-recovery.exe",
       "resources/bin/ffmpeg.exe": "bin/ffmpeg.exe",
+      "resources/licenses/Video-Recovery.txt": "licenses/Video-Recovery.txt",
       "resources/licenses/FFmpeg.txt": "licenses/FFmpeg.txt",
       "resources/ffmpeg-manifest.json": "ffmpeg-manifest.json"
     },

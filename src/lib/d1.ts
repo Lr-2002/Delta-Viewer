@@ -1,7 +1,13 @@
-export type ManagerSection = "home" | "device" | "diagnostics" | "support" | "data";
+export type ManagerSection = "home" | "device" | "diagnostics" | "support" | "video-recovery" | "data";
 export const deviceSections: {id: ManagerSection; label: string}[] = [
-  {id:"home",label:"首页"},{id:"device",label:"设备信息"},{id:"diagnostics",label:"检测排障"},{id:"support",label:"日志与支持"},
+  {id:"home",label:"首页"},{id:"device",label:"设备信息"},{id:"diagnostics",label:"检测排障"},{id:"support",label:"日志与支持"},{id:"video-recovery",label:"视频恢复"},
 ];
+export interface VideoRecoveryEnvironment {
+  available:boolean;portable:boolean;ffmpegAvailable:boolean;blackPaddingAvailable:boolean;message:string;
+}
+export interface VideoRecoveryResult {
+  summary:string;reportPath:string|null;outputDirectory:string;
+}
 export type DeviceConnectionMode = "type_c" | "ap" | "lan";
 export interface DevicePage {address:string;html:string;observedAtMs:number;status?:Record<string,unknown>|null;statusError?:string|null}
 export interface DeviceUpgradeRequest {interfaceId:string;apAddress?:string;connectionMode:DeviceConnectionMode}

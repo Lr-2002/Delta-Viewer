@@ -104,6 +104,18 @@ if ($EncoderExitCode -ne 0 -or -not (($EncoderLines -join "`n") -match "(?m)^\s*
   throw "FFmpeg does not provide the required mpeg4 encoder."
 }
 
+$BitstreamFilterLines = @(& $ResolvedSource -hide_banner -bsfs 2>&1 | ForEach-Object { $_.ToString() })
+$BitstreamFilterExitCode = $LASTEXITCODE
+if ($BitstreamFilterExitCode -ne 0 -or -not ($BitstreamFilterLines -contains "trace_headers")) {
+  throw "FFmpeg does not provide the required trace_headers bitstream filter."
+}
+
+$DemuxerLines = @(& $ResolvedSource -hide_banner -demuxers 2>&1 | ForEach-Object { $_.ToString() })
+$DemuxerExitCode = $LASTEXITCODE
+if ($DemuxerExitCode -ne 0 -or -not (($DemuxerLines -join "`n") -match "(?m)^\s*D\s+h264(?:\s|$)")) {
+  throw "FFmpeg does not provide the required raw H.264 demuxer."
+}
+
 $ResourcesDirectory = Join-Path $PSScriptRoot "..\src-tauri\resources"
 $TemporaryDirectory = Join-Path $ResourcesDirectory (".ffmpeg-stage-" + [Guid]::NewGuid().ToString("N"))
 $TemporaryBin = Join-Path $TemporaryDirectory "bin"

@@ -80,7 +80,7 @@ test("Manager navigation retains the Viewer workspace at desktop/minimum/narrow 
       const loaded=await page.locator(".loaded-label").textContent();
       await navigate(page,"首页");await page.getByRole("heading",{name:"D1 设备工作台"}).waitFor();await noOverflow(page);
       assert.deepEqual(await page.getByRole("navigation",{name:"主导航"}).getByRole("button").allTextContents(),["设备管理区","数据工作区"]);
-      assert.deepEqual(await page.getByRole("navigation",{name:"设备功能"}).getByRole("button").allTextContents(),["首页","设备信息","检测排障","日志与支持"]);
+      assert.deepEqual(await page.getByRole("navigation",{name:"设备功能"}).getByRole("button").allTextContents(),["首页","设备信息","检测排障","日志与支持","视频恢复"]);
       assert.equal(await page.locator(".source-display").count(),0);
       assert.equal(await page.getByRole("button",{name:"操作错误历史",exact:true}).count(),0);
       assert.equal(await page.getByRole("button",{name:/^选择 (SD 卡|数据目录)$/}).count(),0);
@@ -101,6 +101,7 @@ test("Manager navigation retains the Viewer workspace at desktop/minimum/narrow 
       await typeCGuide.getByText("请使用支持数据传输的 USB-A 转 Type-C 数据线，将电脑 A 口连接到 D1 的 Type-C 口。",{exact:true}).waitFor();
       assert.equal(await typeCGuide.evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(255, 248, 230)");await noOverflow(page);
       for(const name of ["设备管理","检测排障","日志与支持"]){await navigate(page,name);await page.getByRole("heading",{name:name==="设备管理"?"等待 D1 连接":name==="检测排障"?"尚未运行检测":"还没有检测记录"}).waitFor();if(name==="设备管理"){assert.equal(await page.getByRole("group",{name:"连接方式"}).count(),0);assert.equal(await page.locator(".manager-actual-connection").count(),0,"device information must not show a connection mode before connection");}await noOverflow(page);assert.equal(await page.getByRole("button",{name:"升级",exact:true}).count(),0);}
+      await navigate(page,"视频恢复");await page.getByRole("heading",{name:"视频恢复",exact:true}).waitFor();assert.equal(await page.getByRole("heading",{name:"选择视频或录制目录",exact:true}).count(),1);assert.equal(await page.getByRole("button",{name:"开始恢复",exact:true}).isDisabled(),true);await noOverflow(page);
       assert.equal(await page.getByRole("button",{name:/模拟/}).count(),0);
       assert.equal(await page.getByRole("button",{name:"运行设备检测"}).count(),0);
       await navigate(page,"数据工作区");

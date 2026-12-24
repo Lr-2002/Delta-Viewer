@@ -104,6 +104,42 @@
 .manager-support-upload>.button {margin-top:12px;}
 .manager-upload-state {display:block;font-size:14px;color:#677480;margin-top:10px;}
 .manager-workspace .manager-privacy {border-top:1px solid #e3e7eb;padding-top:14px;margin-top:22px;font-size:13px;}
+.manager-video-recovery {max-width:1120px;margin:0 auto;}
+.manager-recovery-card {padding:24px;border:1px solid #dfe3e8;border-radius:14px;background:#fff;box-shadow:0 8px 28px #172b3a08;}
+.manager-recovery-intro {display:flex;align-items:center;gap:14px;}
+.manager-recovery-intro>div {min-width:0;}
+.manager-recovery-intro p {margin-top:5px;}
+.manager-recovery-icon {display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:12px;background:#edf5fc;color:#25649b;}
+.manager-recovery-chooser,.manager-recovery-actions {display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:20px;}
+.manager-recovery-path {display:grid;grid-template-columns:95px minmax(0,1fr);align-items:center;gap:10px;margin-top:18px;padding:12px 14px;border:1px solid #e6e9ed;border-radius:9px;background:#f8f9fa;font-size:13px;}
+.manager-recovery-path>span {color:#687482;}
+.manager-recovery-path code,.manager-recovery-progress code,.manager-recovery-result code {min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:#344253;}
+.manager-recovery-advanced {margin-top:14px;border-top:1px solid #edf0f3;padding-top:13px;}
+.manager-recovery-advanced>summary {width:max-content;max-width:100%;font-size:13px;color:#536575;}
+.manager-recovery-advanced-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:13px;}
+.manager-recovery-advanced-fields label {display:grid;gap:6px;font-size:13px;color:#536171;}
+.manager-recovery-advanced-fields input {width:100%;min-width:0;height:38px;padding:7px 10px;border:1px solid #cbd3db;border-radius:7px;background:#fff;color:#20272d;font:inherit;font-size:14px;}
+.manager-recovery-advanced-fields input:disabled {background:#f2f3f5;color:#818991;}
+.manager-recovery-advanced-fields small {color:#707d89;font-size:12px;line-height:1.5;}
+.manager-recovery-actions {padding-top:16px;border-top:1px solid #edf0f3;}
+.manager-recovery-status,.manager-recovery-progress,.manager-recovery-result,.manager-recovery-error {display:flex;align-items:flex-start;gap:11px;margin-top:14px;padding:15px 17px;border:1px solid #dfe3e8;border-radius:11px;background:#fff;}
+.manager-recovery-status>svg,.manager-recovery-result>svg {flex:0 0 auto;margin-top:2px;color:#14774e;}
+.manager-recovery-status.is-unavailable>svg,.manager-recovery-error>svg {color:#a54822;}
+.manager-recovery-status strong,.manager-recovery-result strong,.manager-recovery-progress strong {font-size:14px;}
+.manager-recovery-status p,.manager-recovery-result p,.manager-recovery-progress p {margin-top:4px;font-size:13px;}
+.manager-recovery-progress {display:block;}
+.manager-recovery-progress>div {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.manager-recovery-progress>div span {font-size:13px;color:#66717d;font-variant-numeric:tabular-nums;}
+.manager-recovery-progress progress {display:block;width:100%;height:10px;margin-top:12px;accent-color:#2879b6;}
+.manager-recovery-progress code {display:block;margin-top:7px;}
+.manager-recovery-result>div {min-width:0;}
+.manager-recovery-result .button {margin-top:10px;}
+.manager-recovery-error {border-color:#e6c8bb;background:#fff9f6;}
+.manager-recovery-error p {overflow-wrap:anywhere;color:#813c21;}
+.manager-recovery-notes {margin-top:18px;padding:18px 20px;border:1px solid #e2e5e9;border-radius:12px;background:#fff;}
+.manager-recovery-notes h2 {font-size:15px;}
+.manager-recovery-notes ul {display:grid;gap:8px;margin:12px 0 0;padding-left:20px;color:#536171;font-size:13px;line-height:1.65;}
+.manager-recovery-browser-note {margin-top:12px;}
 .manager-package-preview {margin-top:20px;border-top:1px solid #e0e4e8;padding-top:12px;}
 .manager-package-preview p {font-size:13px;margin-bottom:10px;}
 .manager-package-preview article {display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;padding:12px 0;border-top:1px solid #e5e8eb;}
@@ -116,7 +152,7 @@
 .manager-empty h2 {font-size:21px;}
 @media(min-width:1680px) {.manager-checks{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:1199px) {.manager-checks{grid-template-columns:repeat(3,minmax(0,1fr))}.manager-device-layout{grid-template-columns:minmax(0,1fr)}.manager-device-metadata{grid-template-columns:repeat(2,minmax(0,1fr))}.manager-module{padding:16px;gap:10px}.manager-module p{font-size:13px}}
-@media(max-width:760px) {.manager-navigation{padding:5px 12px}.manager-navigation button{padding:8px 12px;font-size:14px}.manager-workspace{overflow:visible;padding:16px 14px 24px}.manager-page-heading{align-items:flex-start;gap:10px}.manager-page-heading h1{font-size:22px}.manager-page-heading p{font-size:13px}.manager-connection{font-size:14px;padding:7px 9px;gap:6px}.manager-card-grid,.manager-support-layout{grid-template-columns:minmax(0,1fr)}.manager-card{padding:17px}.manager-checks{grid-template-columns:repeat(2,minmax(0,1fr))}.manager-check{padding:14px;min-height:160px}.manager-result-counts{margin-left:0}.manager-device-metadata{grid-template-columns:minmax(0,1fr)}.manager-home-device{padding:18px}.manager-home-device h2{font-size:21px}.manager-status-row{padding:14px}.manager-connect-hint{display:none}}
+@media(max-width:760px) {.manager-navigation{padding:5px 12px}.manager-navigation button{padding:8px 12px;font-size:14px}.manager-workspace{overflow:visible;padding:16px 14px 24px}.manager-page-heading{align-items:flex-start;gap:10px}.manager-page-heading h1{font-size:22px}.manager-page-heading p{font-size:13px}.manager-connection{font-size:14px;padding:7px 9px;gap:6px}.manager-card-grid,.manager-support-layout{grid-template-columns:minmax(0,1fr)}.manager-card{padding:17px}.manager-checks{grid-template-columns:repeat(2,minmax(0,1fr))}.manager-check{padding:14px;min-height:160px}.manager-result-counts{margin-left:0}.manager-device-metadata{grid-template-columns:minmax(0,1fr)}.manager-home-device{padding:18px}.manager-home-device h2{font-size:21px}.manager-status-row{padding:14px}.manager-connect-hint{display:none}.manager-recovery-card{padding:17px}.manager-recovery-path{grid-template-columns:minmax(0,1fr);gap:4px}.manager-recovery-advanced-fields{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px) {.manager-checks,.manager-camera-grid{grid-template-columns:minmax(0,1fr)}.manager-check{min-height:145px}.manager-page-heading{flex-wrap:wrap}.manager-diagnostic-controls .manager-actions{width:100%}.manager-diagnostic-controls .button{flex:1 1 auto}.manager-ap-form input{width:150px}.manager-device-readings{gap:12px}.manager-metadata>div{grid-template-columns:70px minmax(0,1fr)}}
 
 .manager-unavailable {color:#86868b;}

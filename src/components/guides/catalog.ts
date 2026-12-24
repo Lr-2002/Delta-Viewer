@@ -29,6 +29,7 @@ export const d = (target: string, zh: string, en: string, detail?: Copy) => step
 export const areas = [
   ["start", "上手与账号", "Getting started"],
   ["device", "设备连接与配置", "Device connection and setup"],
+  ["recovery", "本机视频恢复", "Local video recovery"],
   ["support", "检测、支持与设备升级", "Diagnostics, support and device updates"],
   ["play", "数据载入与回放", "Loading and playback"],
   ["edit", "校对与标注", "Proofreading and annotation"],
@@ -119,6 +120,17 @@ lesson("device", "usb", "Type-C 自动连接与网卡选择", "Type-C discovery 
   homeTab, c(".manager-navigation button:first-child", "首页", "Home"), on("Type-C 连接", "Type-C connection"),
   observe(".manager-connect-bar", "USB 网络连接", "USB network connection", ["使用数据线连接设备。多网卡时选择正确的连接；Windows 会在符合条件时尝试恢复 USB 地址。Type-C 占用时扩展双目可能断开。", "Connect a data cable. Pick the correct adapter if several are offered. Windows can recover eligible USB addresses. The extension stereo camera may be disconnected while Type-C is in use."]),
 ], { wiki: "Device-Management" });
+lesson("recovery", "local-video-recovery", "无需连接设备，恢复无法打开的视频", "Recover a video without connecting a device", [
+  c(".manager-navigation button", "视频恢复", "Video recovery"),
+  c(".manager-recovery-chooser button:first-child", "选择视频文件", "Choose video file", ["仅选择需要处理的 MP4、MOV 或 M4V 文件。", "Choose only the MP4, MOV or M4V file to process."]),
+  c(".manager-recovery-chooser button:nth-child(2)", "选择录制目录", "Choose recording folder", ["选中目录后会递归扫描视频；原片保留，结果放在单独目录。", "Videos are scanned recursively. Originals are retained, and results go to a separate folder."]),
+  observe(".manager-recovery-path", "已选处理范围", "Selected source"),
+  c(".manager-recovery-advanced summary", "高级选项（通常无需填写）", "Advanced options (usually leave blank)"),
+  observe(".manager-recovery-advanced-fields", "同段帧数和备用帧率", "Frame count and fallback rate", ["仅使用可靠记录中的准确值。不要估算。", "Use exact values from reliable records only. Do not estimate."]),
+  c(".manager-recovery-actions .button-primary", "开始恢复", "Start recovery", undefined, ".manager-recovery-progress,.manager-recovery-result,.manager-recovery-error"),
+  observe(".manager-recovery-progress", "逐文件恢复进度", "Per-file recovery progress"),
+  r(".manager-recovery-notes", "支持范围、时间戳和原片保护说明", "Supported formats, timestamps and original-file handling"),
+], { wiki: "Device-Management", needs: ["准备本机可读取的 MP4、MOV 或 M4V 文件。此工具不需要连接 D1。", "Have local MP4, MOV or M4V files available. No D1 connection is required."] });
 lesson("device", "hotspot", "连接设备热点", "Connect to the device hotspot", [
   homeTab, c(".manager-navigation button:first-child", "首页", "Home"), on("设备热点（AP）", "Device hotspot (AP)"),
   observe(".manager-wifi", "可用 Wi-Fi", "Available Wi-Fi", ["Windows 可刷新、选热点、看信号并选默认或手动密码。Ubuntu 等平台先在系统 Wi-Fi 连接设备。", "On Windows refresh, choose the network, and use the default password or enter one. On Ubuntu and other platforms connect through system Wi-Fi first."]),

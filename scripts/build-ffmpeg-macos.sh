@@ -84,17 +84,26 @@ export TZ=UTC
     --disable-x86asm \
     --enable-ffmpeg \
     --enable-protocol=file,pipe \
-    --enable-demuxer=image2,mov \
+    --enable-demuxer=image2,h264,mov \
     --enable-muxer=mp4 \
     --enable-decoder=mjpeg,h264,hevc,mpeg4,aac \
     --enable-encoder=mpeg4,aac \
     --enable-parser=mjpeg,mpeg4video,h264,hevc,aac \
+    --enable-bsf=trace_headers \
     --enable-filter=format,scale,pad,setsar,setpts,aformat,aresample,atrim,asetpts,apad,anullsrc,concat
   make -j"$(sysctl -n hw.ncpu)" ffmpeg
 )
 
 binary="$source_root/ffmpeg"
 [[ -x "$binary" ]] || { echo "FFmpeg build did not produce an executable" >&2; exit 1; }
+"$binary" -hide_banner -bsfs 2>&1 | grep -Fx 'trace_headers' >/dev/null || {
+  echo "FFmpeg does not provide the trace_headers bitstream filter" >&2
+  exit 1
+}
+"$binary" -hide_banner -demuxers 2>&1 | grep -Eq '^[[:space:]]*D[[:space:]]+h264([[:space:]]|$)' || {
+  echo "FFmpeg does not provide the raw H.264 demuxer" >&2
+  exit 1
+}
 codesign --force --sign - --timestamp=none "$binary"
 codesign --verify --strict --verbose=2 "$binary"
 sips -s format jpeg "$repo_root/src-tauri/icons/128x128.png" --out "$sample_root/0.jpg" >/dev/null

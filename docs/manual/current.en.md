@@ -28,6 +28,16 @@ Device application updates and Manager updates have separate entry points. Devic
 
 The computer reads the update channel over its current network route. If connecting times out, check access to the update service. If the response times out, retry. Technical Details shows the request address and elapsed time.
 
+## Local video recovery
+
+Open Video recovery in the Device workspace. No D1 connection is needed. Choose one MP4, MOV or M4V file, or a recording folder for a recursive batch. Select Start recovery to see the current file and progress. Select Cancel to stop. When complete, open recovery results to inspect the output videos and the CSV report.
+
+Recovered copies and the CSV report go in a local results folder beside the selected file or folder. Originals are never overwritten, and files are not sent to the device or network. Videos that decode normally are skipped. The CSV records unsupported or unrecovered items and their reasons.
+
+This mode primarily handles continuous single-slice H.264 recordings with a missing MP4 index. Indexed decode damage, fragmented MP4, multi-slice H.264 and other coding layouts are outside this recovery mode. Original capture timestamps cannot be restored. Without a trustworthy original frame count for that exact segment, the tool saves only recovered frames. It appends black frames only when the verified count exceeds the recovered count. Black frames are placeholders, not recorded content or evidence of data quality.
+
+Usually, choose a file or folder and start. Enter an original frame count or fallback rate in Advanced options only when confirmed by device records, a manifest or reliable evidence. Do not estimate or reuse another camera’s value. The installer bundles the recovery component and FFmpeg, so no Python or command-line tools need to be installed.
+
 ## Loading and playback
 
 Select a data folder on an SD card, external drive or NAS for direct reading. Check the loaded path, row states and operation history. Click to select, then double-click or use the keyboard to open a recording; a full copy is unnecessary. Full validation and export checks remain separate actions.

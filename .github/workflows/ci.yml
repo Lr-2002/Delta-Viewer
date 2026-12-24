@@ -69,6 +69,15 @@ jobs:
             patchelf \
             ffmpeg
 
+      - name: Build bundled video recovery tool
+        run: |
+          python3 -m venv "$RUNNER_TEMP/video-recovery-build"
+          "$RUNNER_TEMP/video-recovery-build/bin/python" -m pip install --disable-pip-version-check --require-hashes -r requirements-video-recovery-build.txt
+          "$RUNNER_TEMP/video-recovery-build/bin/python" scripts/build-video-recovery-tool.py
+          DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
+          DOHC_FFMPEG="$(command -v ffmpeg)" \
+          python3 scripts/video-recovery.test.py
+
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
 

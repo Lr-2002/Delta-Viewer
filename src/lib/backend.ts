@@ -9,7 +9,7 @@ import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import packageInfo from "../../package.json";
 import d1Configuration from "../../config/d1-manager.json";
-import type { DeviceAvailability, DeviceConnectionMode, DeviceBundlePreview, DeviceBundleRequest, DeviceRun, DevicePage, DevicePageApiRequest, DevicePageApiResponse, DevicePageRequest, DeviceUpgradeRequest, OtaLogRecord, WifiSnapshot, WifiNetwork, OtaServiceStatus, OtaPreview, OtaSubmitResult, DeviceOtaStatus, DiagnosticServiceStatus, LogPreview, LogUploadReceipt } from "./d1";
+import type { DeviceAvailability, DeviceConnectionMode, DeviceBundlePreview, DeviceBundleRequest, DeviceRun, DevicePage, DevicePageApiRequest, DevicePageApiResponse, DevicePageRequest, DeviceUpgradeRequest, OtaLogRecord, WifiSnapshot, WifiNetwork, OtaServiceStatus, OtaPreview, OtaSubmitResult, DeviceOtaStatus, DiagnosticServiceStatus, LogPreview, LogUploadReceipt, VideoRecoveryEnvironment, VideoRecoveryResult } from "./d1";
 
 const browserOtaStatus = ():OtaServiceStatus => ({enabled:false,origin:null,channel:null,trust:"digest_only",trustKeyId:null,detail:"请在桌面客户端使用应用升级。"});
 const browserLogStatus = ():DiagnosticServiceStatus => ({enabled:false,origin:null,detail:"请在桌面客户端上传诊断日志。"});
@@ -61,6 +61,24 @@ export async function chooseSessionDirectory(title:string):Promise<string|null> 
   if(!isTauriRuntime())return null;
   const selection = await open({directory:true,multiple:false,title:tr(title)});
   return typeof selection === "string" ? selection : null;
+}
+export async function chooseVideoRecoveryDirectory():Promise<string|null> {
+  if(!isTauriRuntime())return null;
+  const selection=await open({directory:true,multiple:false,title:tr("选择录制目录")});
+  return typeof selection==="string"?selection:null;
+}
+export async function chooseVideoRecoveryFile():Promise<string|null> {
+  if(!isTauriRuntime())return null;
+  const selection=await open({directory:false,multiple:false,title:tr("选择视频文件"),filters:[{name:tr("视频文件"),extensions:["mp4","mov","m4v"]}]});
+  return typeof selection==="string"?selection:null;
+}
+export async function getVideoRecoveryEnvironment():Promise<VideoRecoveryEnvironment> {
+  if(!isTauriRuntime())return {available:false,portable:false,ffmpegAvailable:false,blackPaddingAvailable:false,message:"请在桌面客户端使用本机视频恢复。"};
+  return invoke("video_recovery_environment");
+}
+export async function runVideoRecovery(input:string,operationId:number,expectedFrames?:number,fallbackFps?:string):Promise<VideoRecoveryResult> {
+  if(!isTauriRuntime())throw new Error("请在桌面客户端使用本机视频恢复。");
+  return invoke("run_video_recovery",{request:{input,expectedFrames:expectedFrames??null,fallbackFps:fallbackFps??null},operationId});
 }
 export async function getDeviceAvailability(interfaceId?:string,apAddress?:string,connectionMode?:DeviceConnectionMode): Promise<DeviceAvailability> {
   if (isTauriRuntime()) return invoke("d1_availability", {interfaceId:interfaceId??null,apAddress:apAddress??null,connectionMode:connectionMode??null});
