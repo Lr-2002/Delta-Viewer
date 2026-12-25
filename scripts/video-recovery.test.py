@@ -82,10 +82,6 @@ class VideoRecoveryTests(unittest.TestCase):
             fixture_root = ROOT / "scripts/fixtures/video-recovery"
             shutil.copy2(fixture_root / "healthy.mp4", healthy)
             shutil.copy2(fixture_root / "missing-moov.mp4", damaged)
-            created = capture([
-                FFMPEG, "-nostdin", "-v", "error", "-i", str(healthy), "-f", "null", "-"
-            ])
-            self.assertEqual(created.returncode, 0, created.stderr)
             before = {healthy: sha256(healthy), damaged: sha256(damaged)}
 
             result = capture([
@@ -102,7 +98,8 @@ class VideoRecoveryTests(unittest.TestCase):
             recovered = output / "cam0" / "cam0-0000-恢复.mp4"
             report_text = "\n".join(report.read_text(encoding="utf-8-sig") for report in output.glob("恢复报告-*.csv"))
             self.assertTrue(recovered.is_file(), result.stdout + "\n" + report_text)
-            inspected = capture([FFMPEG, "-nostdin", "-v", "error", "-i", str(recovered), "-f", "null", "-"])
+            checked = Path(temporary) / "checked.mp4"
+            inspected = capture([FFMPEG, "-nostdin", "-v", "error", "-i", str(recovered), "-c:v", "mpeg4", "-f", "mp4", "-y", str(checked)])
             self.assertEqual(inspected.returncode, 0, inspected.stderr)
             reports = list(output.glob("恢复报告-*.csv"))
             self.assertEqual(len(reports), 1)

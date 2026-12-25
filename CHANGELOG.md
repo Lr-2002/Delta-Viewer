@@ -1,5 +1,9 @@
 # D1 Manager Changelog
 
+## 1.21.2 - 2026-12-25
+
+- 修复视频恢复回归在 Ubuntu 最小 FFmpeg 下的验证问题，并确保 macOS、Ubuntu 使用安装包内的 FFmpeg 执行完整跨平台恢复测试。
+
 ## 1.21.1 - 2026-12-25
 
 - 修复本机视频恢复在 Windows、macOS 和 Ubuntu 安装包中的跨平台构建与帧率检测，内置恢复组件不再依赖 `trace_headers`。

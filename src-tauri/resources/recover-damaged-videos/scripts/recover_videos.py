@@ -126,8 +126,10 @@ def extract_segments(path, raw):
 
 
 def fps_from_stream(raw):
-    p = command(FF + ['-loglevel', 'info', '-f', 'h264', '-i', str(raw), '-map', '0:v:0',
-                      '-frames:v', '1', '-c:v', 'copy', '-f', 'null', '-'])
+    with TemporaryDirectory(prefix='.video-recovery-fps-') as temp:
+        output = Path(temp) / 'probe.mp4'
+        p = command(FF + ['-loglevel', 'info', '-f', 'h264', '-i', str(raw), '-map', '0:v:0',
+                          '-frames:v', '1', '-c:v', 'copy', '-f', 'mp4', '-y', str(output)])
     line = next((row for row in p.stderr.splitlines() if 'Video:' in row), '')
     match = re.search(r'Video:.*?,\s*([0-9]+(?:\.[0-9]+)?)\s+fps\b', line)
     if not match:
