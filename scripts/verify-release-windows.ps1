@@ -104,6 +104,7 @@ try {
   }
   $InstalledRecoveryTools = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -File -Filter "dohc-video-recovery.exe")
   if ($InstalledRecoveryTools.Count -ne 1) { throw "Installed video recovery tool is missing" }
+  $InstalledRecoveryToolSize = (Get-Item -LiteralPath $InstalledRecoveryTools[0].FullName).Length
   $InstalledRecoveryHelp = (& $InstalledRecoveryTools[0].FullName --help 2>&1 | Out-String)
   if ($LASTEXITCODE -ne 0 -or $InstalledRecoveryHelp -notmatch "--expected-frames") {
     throw "Installed video recovery tool failed its CLI smoke test"
@@ -189,7 +190,7 @@ try {
     }
     videoRecovery = [ordered]@{
       bundled = $true
-      sizeBytes = (Get-Item -LiteralPath $InstalledRecoveryTools[0].FullName).Length
+      sizeBytes = $InstalledRecoveryToolSize
       licenseSha256 = Get-LowerSha256 -Path $ExtractedRecoveryLicenses[0].FullName
       cliSmokePassed = $true
     }
