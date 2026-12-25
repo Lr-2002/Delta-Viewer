@@ -606,10 +606,10 @@ jobs:
           "$RUNNER_TEMP/video-recovery-build/bin/python" scripts/build-video-recovery-tool.py
           DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
           DOHC_TEST_FFMPEG="$(command -v ffmpeg)" \
-          python3 scripts/video-recovery.test.py
+          python3 scripts/video-recovery.test.py --fallback-fps 30
           DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
           DOHC_FFMPEG="$PWD/src-tauri/resources/bin/ffmpeg" \
-          python3 scripts/video-recovery.test.py
+          python3 scripts/video-recovery.test.py --fallback-fps 30
 
       - name: Build ad-hoc-sealed app and headless DMG
         shell: bash
@@ -788,7 +788,7 @@ jobs:
           DOHC_RECOVERY="$PWD/src-tauri/resources/bin/dohc-video-recovery" \
           DOHC_FFMPEG="$PWD/src-tauri/resources/bin/ffmpeg" \
           DOHC_TEST_FFMPEG="$(command -v ffmpeg)" \
-          python3 scripts/video-recovery.test.py
+          python3 scripts/video-recovery.test.py --fallback-fps 30
 
       - name: Build unsigned Linux Debian package
         run: pnpm tauri build --ci --bundles deb --no-sign

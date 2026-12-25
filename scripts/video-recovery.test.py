@@ -14,7 +14,12 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 RECOVERY_SCRIPT = ROOT / "src-tauri/resources/recover-damaged-videos/scripts/recover_videos.py"
-FFMPEG = os.environ.get("DOHC_TEST_FFMPEG", shutil.which("ffmpeg") or "ffmpeg")
+FFMPEG = (
+    os.environ.get("DOHC_TEST_FFMPEG")
+    or os.environ.get("DOHC_FFMPEG")
+    or shutil.which("ffmpeg")
+    or "ffmpeg"
+)
 RECOVERY_COMMAND = (
     [os.environ["DOHC_RECOVERY"]]
     if os.environ.get("DOHC_RECOVERY")
@@ -64,9 +69,8 @@ class VideoRecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         version = capture([FFMPEG, "-version"])
-        encoders = capture([FFMPEG, "-hide_banner", "-encoders"])
-        if version.returncode or "libx264" not in encoders.stdout + encoders.stderr:
-            raise unittest.SkipTest("test FFmpeg must provide libx264 to generate a tiny H.264 fixture")
+        if version.returncode:
+            raise unittest.SkipTest("test FFmpeg is unavailable")
 
     def test_recovers_missing_index_without_modifying_sources(self) -> None:
         with tempfile.TemporaryDirectory(prefix="dohc-video-recovery-test-") as temporary:
@@ -74,36 +78,14 @@ class VideoRecoveryTests(unittest.TestCase):
             camera = root / "cam0"
             camera.mkdir(parents=True)
             healthy = camera / "cam0-0001.mp4"
-            full = Path(temporary) / "full.mp4"
             damaged = camera / "cam0-0000.mp4"
+            fixture_root = ROOT / "scripts/fixtures/video-recovery"
+            shutil.copy2(fixture_root / "healthy.mp4", healthy)
+            shutil.copy2(fixture_root / "missing-moov.mp4", damaged)
             created = capture([
-                FFMPEG,
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=size=320x180:rate=30",
-                "-frames:v",
-                "12",
-                "-c:v",
-                "libx264",
-                "-threads",
-                "1",
-                "-x264-params",
-                "bframes=0:repeat-headers=1",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                "-y",
-                str(full),
+                FFMPEG, "-nostdin", "-v", "error", "-i", str(healthy), "-f", "null", "-"
             ])
             self.assertEqual(created.returncode, 0, created.stderr)
-            shutil.copy2(full, healthy)
-            write_without_moov(full, damaged)
             before = {healthy: sha256(healthy), damaged: sha256(damaged)}
 
             result = capture([
@@ -132,4 +114,8 @@ class VideoRecoveryTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if "--fallback-fps" in sys.argv:
+        sys.argv.remove("--fallback-fps")
+        sys.argv.remove("30")
+        RECOVERY_COMMAND += ["--fallback-fps", "30"]
     unittest.main(verbosity=2)

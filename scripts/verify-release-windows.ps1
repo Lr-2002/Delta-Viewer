@@ -88,10 +88,6 @@ try {
   if ($FfmpegSha -ne $FfmpegManifest.sha256.ToLowerInvariant()) {
     throw "Embedded FFmpeg hash does not match its manifest"
   }
-  $FfmpegBitstreamFilters = (& $ExtractedFfmpeg[0].FullName -hide_banner -bsfs 2>&1 | Out-String)
-  if ($LASTEXITCODE -ne 0 -or $FfmpegBitstreamFilters -notmatch "(?m)^trace_headers$") {
-    throw "Embedded FFmpeg is missing the trace_headers filter"
-  }
   $FfmpegDemuxers = (& $ExtractedFfmpeg[0].FullName -hide_banner -demuxers 2>&1 | Out-String)
   if ($LASTEXITCODE -ne 0 -or $FfmpegDemuxers -notmatch "(?m)^\s*D\s+h264(?:\s|$)") {
     throw "Embedded FFmpeg is missing the raw H.264 demuxer"

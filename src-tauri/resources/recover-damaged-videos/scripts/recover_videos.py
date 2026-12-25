@@ -127,15 +127,16 @@ def extract_segments(path, raw):
 
 def fps_from_stream(raw):
     p = command(FF + ['-loglevel', 'info', '-f', 'h264', '-i', str(raw), '-map', '0:v:0',
-                      '-frames:v', '1', '-c:v', 'copy', '-bsf:v', 'trace_headers',
-                      '-f', 'null', '-'])
-    def value(key):
-        m = re.search(r'\b'+key+r'\s+[01]+\s+=\s+(\d+)', p.stderr)
-        return int(m[1]) if m else 0
-    n,d = value('time_scale'), 2*value('num_units_in_tick')
-    if n and d and value('fixed_frame_rate_flag') and 1 <= n/d <= 240:
-        return Fraction(n,d)
-    return None
+                      '-frames:v', '1', '-c:v', 'copy', '-f', 'null', '-'])
+    line = next((row for row in p.stderr.splitlines() if 'Video:' in row), '')
+    match = re.search(r'Video:.*?,\s*([0-9]+(?:\.[0-9]+)?)\s+fps\b', line)
+    if not match:
+        return None
+    try:
+        fps = Fraction(match.group(1))
+    except (ValueError, ZeroDivisionError):
+        return None
+    return fps if 1 <= fps <= 240 else None
 
 
 def bounded_frame_count(x):

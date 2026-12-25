@@ -18,8 +18,8 @@ LICENSE_PATH = ROOT / "src-tauri/resources/licenses/Video-Recovery.txt"
 
 
 def main() -> int:
-    if sys.version_info < (3, 11):
-        raise SystemExit("Python 3.11 or later is required to build the recovery component.")
+    if sys.version_info < (3, 10):
+        raise SystemExit("Python 3.10 or later is required to build the recovery component.")
     if not SCRIPT.is_file():
         raise SystemExit(f"Recovery source is missing: {SCRIPT}")
 

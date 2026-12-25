@@ -186,7 +186,7 @@ pub fn environment(app: &AppHandle) -> RecoveryEnvironment {
         if available {
             "当前开发环境可使用恢复功能；正式安装包会内置恢复组件和 FFmpeg。".into()
         } else if ffmpeg_available {
-            "开发环境缺少 Python 3.11 或更高版本。安装包会内置恢复组件。".into()
+            "开发环境缺少 Python 3.10 或更高版本。安装包会内置恢复组件。".into()
         } else {
             "当前环境缺少恢复组件或 FFmpeg。请使用完整安装包或检查开发环境。".into()
         }

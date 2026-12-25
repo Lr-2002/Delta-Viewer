@@ -229,7 +229,7 @@ interface ReleaseHistoryEntry {
 const CHANGELOG_URL = new URL("../CHANGELOG.md", import.meta.url).href;
 
 const RELEASE_SUMMARIES_ZH: Record<string, string> = {
-  "1.21.0": "设备管理区新增本机视频恢复，支持选择视频或录制目录并生成独立副本与报告。",
+  "1.21.1": "修复本机视频恢复跨平台安装包构建与帧率检测。",
   "1.20.6": "历史版本的安装包下载显示实时进度、文件大小和校验状态。",
   "1.20.7": "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。",
   "1.20.8": "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。",
