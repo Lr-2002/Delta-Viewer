@@ -34,6 +34,14 @@ class RecoveryError(Exception):
     pass
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.digest()
+
+
 def command(args, *, cwd=None, timeout=1800):
     return subprocess.run(
         args, cwd=cwd, capture_output=True, encoding='utf-8', errors='replace',
@@ -223,9 +231,8 @@ def same_recording_count(path):
             if (value.get('schema') == 'delta.video-recovery.reference.v1' and count
                     and value.get('source_bytes') == path.stat().st_size
                     and re.fullmatch(r'[0-9a-f]{64}',value.get('source_sha256',''))):
-                with path.open('rb') as f:
-                    if hashlib.file_digest(f,'sha256').hexdigest() == value['source_sha256']:
-                        return count, '同名补帧依据文件（已匹配原视频）'
+                if file_sha256(path).hex() == value['source_sha256']:
+                    return count, '同名补帧依据文件（已匹配原视频）'
     except (OSError, ValueError, TypeError, AttributeError):
         # A valid video component may be too long to append the sidecar suffix.
         pass
@@ -296,10 +303,8 @@ def publish(path, dest):
             if target.is_symlink() or not target.is_file() or target.stat().st_size != candidate_size:
                 return False
             if candidate_digest is None:
-                with path.open('rb') as source:
-                    candidate_digest = hashlib.file_digest(source, 'sha256').digest()
-            with target.open('rb') as existing:
-                return hashlib.file_digest(existing, 'sha256').digest() == candidate_digest
+                candidate_digest = file_sha256(path)
+            return file_sha256(target) == candidate_digest
         except OSError:
             return False
 

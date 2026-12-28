@@ -220,7 +220,8 @@ class VideoRecoveryTests(unittest.TestCase):
             original_command = video_recovery.command
 
             def timeout_first_probe(command, *, cwd=None, timeout=1800):
-                if Path(command[-1]).name == "a-stalled.mp4" and "-show_streams" in command:
+                is_probe = "-show_streams" in command or ("-i" in command and command[0] == video_recovery.FFMPEG)
+                if Path(command[-1]).name == "a-stalled.mp4" and is_probe:
                     raise subprocess.TimeoutExpired(command, timeout)
                 return original_command(command, cwd=cwd, timeout=timeout)
 
@@ -234,9 +235,9 @@ class VideoRecoveryTests(unittest.TestCase):
 
             output = root / "视频恢复结果-仅原始画面"
             with next(output.glob("恢复报告-*.csv")).open(encoding="utf-8-sig", newline="") as stream:
-                rows = {row["文件"]: row for row in csv.DictReader(stream)}
-            self.assertIn("超时", rows[str(root / "a-stalled.mp4")]["说明"])
-            self.assertEqual(rows[str(root / "z-healthy.mp4")]["结果"], "正常，已跳过")
+                rows = {Path(row["文件"]).name: row for row in csv.DictReader(stream)}
+            self.assertIn("超时", rows["a-stalled.mp4"]["说明"])
+            self.assertEqual(rows["z-healthy.mp4"]["结果"], "正常，已跳过")
 
 
 if __name__ == "__main__":
