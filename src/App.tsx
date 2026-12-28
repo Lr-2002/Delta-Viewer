@@ -229,7 +229,7 @@ interface ReleaseHistoryEntry {
 const CHANGELOG_URL = new URL("../CHANGELOG.md", import.meta.url).href;
 
 const RELEASE_SUMMARIES_ZH: Record<string, string> = {
-  "1.21.4": "修复 Windows 视频恢复组件安装、升级与卸载验收。",
+  "1.21.5": "视频恢复只保留解码有效画面，按实际帧数报告并隔离旧版恢复结果。",
   "1.20.6": "历史版本的安装包下载显示实时进度、文件大小和校验状态。",
   "1.20.7": "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。",
   "1.20.8": "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。",

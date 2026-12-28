@@ -73,7 +73,7 @@ export async function chooseVideoRecoveryFile():Promise<string|null> {
   return typeof selection==="string"?selection:null;
 }
 export async function getVideoRecoveryEnvironment():Promise<VideoRecoveryEnvironment> {
-  if(!isTauriRuntime())return {available:false,portable:false,ffmpegAvailable:false,blackPaddingAvailable:false,message:"请在桌面客户端使用本机视频恢复。"};
+  if(!isTauriRuntime())return {available:false,portable:false,ffmpegAvailable:false,message:"请在桌面客户端使用本机视频恢复。"};
   return invoke("video_recovery_environment");
 }
 export async function runVideoRecovery(input:string,operationId:number,expectedFrames?:number,fallbackFps?:string):Promise<VideoRecoveryResult> {

@@ -19,7 +19,6 @@ pub struct RecoveryEnvironment {
     pub available: bool,
     pub portable: bool,
     pub ffmpeg_available: bool,
-    pub black_padding_available: bool,
     pub message: String,
 }
 
@@ -154,33 +153,11 @@ fn ffmpeg_path(app: &AppHandle) -> Option<PathBuf> {
     })
 }
 
-fn encoder_available(ffmpeg: &Path, encoder: &str) -> bool {
-    Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .ok()
-        .is_some_and(|output| {
-            let listing = format!(
-                "{}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            listing.lines().any(|line| {
-                let mut fields = line.split_whitespace();
-                fields.next().is_some_and(|flags| flags.len() == 6)
-                    && fields.next() == Some(encoder)
-            })
-        })
-}
-
 pub fn environment(app: &AppHandle) -> RecoveryEnvironment {
     let runner_available = runner(app).is_some();
     let portable = runner(app).is_some_and(|value| value.portable);
     let ffmpeg = ffmpeg_path(app);
     let ffmpeg_available = ffmpeg.as_ref().is_some_and(|path| path.is_file());
-    let black_padding_available = ffmpeg
-        .as_deref()
-        .is_some_and(|path| encoder_available(path, "libx264"));
     let available = runner_available && ffmpeg_available;
     let message = if !portable {
         if available {
@@ -195,14 +172,13 @@ pub fn environment(app: &AppHandle) -> RecoveryEnvironment {
     } else if !ffmpeg_available {
         "当前安装包缺少 FFmpeg 运行组件，请重新安装 Manager。".into()
     } else {
-        "可在本机恢复视频。原视频只读，恢复副本和 CSV 报告保存在所选目录下的“视频恢复结果”中。"
+        "可在本机恢复视频。原视频只读，实际解码画面的恢复副本和 CSV 报告保存在“视频恢复结果-仅原始画面”中。"
             .into()
     };
     RecoveryEnvironment {
         available,
         portable,
         ffmpeg_available,
-        black_padding_available,
         message,
     }
 }
@@ -428,7 +404,10 @@ pub fn run(
                         summary
                     },
                     report_path,
-                    output_directory: root.join("视频恢复结果").to_string_lossy().into_owned(),
+                    output_directory: root
+                        .join("视频恢复结果-仅原始画面")
+                        .to_string_lossy()
+                        .into_owned(),
                 });
             }
             return Err(AppError::Message(if summary.is_empty() {

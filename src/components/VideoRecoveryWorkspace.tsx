@@ -141,7 +141,7 @@ export function VideoRecoveryWorkspace({ busy, beginOperation }: Props) {
 
     {environment&&<section className={`manager-recovery-status${environment.available?" is-ready":" is-unavailable"}`} role="status">
       {environment.available?<CheckCircle2 size={18}/>:<AlertCircle size={18}/ >}
-      <div><strong>{environment.available?t("恢复组件已就绪"):t("恢复组件暂不可用")}</strong><p>{tr(environment.message)}</p>{environment.available&&!environment.blackPaddingAvailable&&<p>{t("当前 FFmpeg 不支持精确补黑帧；可恢复的真实画面仍会照常输出。")}</p>}</div>
+      <div><strong>{environment.available?t("恢复组件已就绪"):t("恢复组件暂不可用")}</strong><p>{tr(environment.message)}</p></div>
     </section>}
     {!desktopAvailable&&<p className="manager-recovery-browser-note">{t("视频恢复在 Manager 桌面端运行。")}</p>}
 
@@ -158,9 +158,9 @@ export function VideoRecoveryWorkspace({ busy, beginOperation }: Props) {
     <section className="manager-recovery-notes">
       <h2>{t("使用前请了解")}</h2>
       <ul>
-        <li>{t("恢复内容保存在输入目录下的“视频恢复结果”文件夹，原视频不会被覆盖，也不会上传到设备或网络。")}</li>
+        <li>{t("新规则的恢复内容保存在输入目录下的“视频恢复结果-仅原始画面”文件夹。旧版“视频恢复结果”记录保留原样，不会混入新结果。原视频不会被覆盖，也不会上传到设备或网络。")}</li>
         <li>{t("当前主要恢复缺少 MP4 索引、连续单切片 H.264 的视频；已有索引但解码错误、分片或其他编码结构会在 CSV 报告中说明。")}</li>
-        <li>{t("原始时间戳无法从损坏索引恢复。只有找到同段可信帧数依据时才补齐黑帧，黑帧不是实际采集画面。")}</li>
+        <li>{t("输出只包含通过解码验证的原始画面，不补造黑帧。原始时间戳无法从损坏索引恢复，报告中的帧数和时长只统计实际画面。")}</li>
         <li>{t("若目录中有 manifest 或 states.jsonl，程序会按文件对应关系读取帧数依据；不会用其他相机或其他录制的帧数猜测。")}</li>
       </ul>
     </section>
