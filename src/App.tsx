@@ -60,6 +60,7 @@ import { ExportPanel } from "./components/ExportPanel";
 import { FramePanel } from "./components/FramePanel";
 import { PreviewSettings } from "./components/PreviewSettings";
 import { ProgressStrip } from "./components/ProgressStrip";
+import { OutboundNewArrival, OutboundNewBadge, useOutboundBatchNotices, type OutboundBatchFocus } from "./components/OutboundBatchNotices";
 import { TaskCenter } from "./components/TaskCenter";
 import { OutboundReviewTasks } from "./components/OutboundReviewTasks";
 import type { OutboundReviewSelection } from "./lib/outbound-review";
@@ -229,6 +230,9 @@ interface ReleaseHistoryEntry {
 const CHANGELOG_URL = new URL("../CHANGELOG.md", import.meta.url).href;
 
 const RELEASE_SUMMARIES_ZH: Record<string, string> = {
+  "1.21.9": "整理外发审核的新批次提醒，突出批次名称和定位入口；只读连接直接展示查看入口。",
+  "1.21.8": "新批次提醒列出公司、上传日期和批次名，支持直接定位，领取后才从提醒移除。",
+  "1.21.7": "外发审核新增批次角标与轻提醒，点提醒即可定位批次，播放和审核期间不打断操作。",
   "1.21.6": "视频恢复只保留解码有效画面，兼容三平台打包并隔离旧版恢复结果。",
   "1.20.6": "历史版本的安装包下载显示实时进度、文件大小和校验状态。",
   "1.20.7": "历史安装包支持暂停、继续和取消下载，校验更快并显示进度。",
@@ -471,6 +475,8 @@ function App() {
   const [tasks, setTasks] = useState<TaskDefinition[]>([]);
   const [assignedTasks, setAssignedTasks] = useState<AssignedTask[]>([]);
   const [personalTaskOpen, setPersonalTaskOpen] = useState(false);
+  const [outboundFocus, setOutboundFocus] = useState<OutboundBatchFocus>();
+  const outboundFocusSerial = useRef(0);
   const [batchRenamePath, setBatchRenamePath] = useState<string | null>(null);
   const [batchReviewRevision, setBatchReviewRevision] = useState(0);
   const [batchRejection, setBatchRejection] = useState<{ folder?: string; selected?: RejectionTarget[] } | null>(null);
@@ -2121,6 +2127,17 @@ function App() {
   const updateOwner = isManagedWorkspace && authStatus?.currentUser
     ? `${authStatus.userCenter.serviceId}:${authStatus.currentUser.username}` : null;
   const {reminder: updateReminder, dismiss: dismissUpdateReminder} = useClientUpdateReminder(updateOwner);
+  const outboundNotices = useOutboundBatchNotices(updateOwner,
+    Boolean(outboundBatch || playing || playbackRequested.current || busy || reviewHasUnsaved || personalTaskOpen ||
+      shortcutsOpen || releaseHistoryOpen || profileEditorOpen));
+  useEffect(() => {setOutboundFocus(undefined);},[updateOwner]);
+  const newOutboundIds = outboundNotices.rows.map(row=>row.id);
+  function openNewOutbound(id:string, inManagement:boolean){
+    setOutboundFocus({id,request:++outboundFocusSerial.current});
+    outboundNotices.dismiss();
+    if(!inManagement){setManagerSection("data");setPersonalTaskOpen(true);}
+  }
+  function closePersonalTask(){setPersonalTaskOpen(false);setOutboundFocus(undefined);}
 
   if (!authStatus) {
     return (
@@ -2278,7 +2295,8 @@ function App() {
     <ShortcutProvider bindings={shortcutPreferences.bindings}>
       {shortcutsOpen && <ShortcutSettings key={shortcutOwner} bindings={shortcutPreferences.bindings} onSave={shortcutPreferences.save} onClose={() => setShortcutsOpen(false)}/>}
       {isManagedWorkspace && currentUser?.role === "operator" && <SourceWritebackClient key={`writeback:${authStatus.userCenter.serviceId}:${currentUser.username}`} owner={{username:currentUser.username,serviceId:authStatus.userCenter.serviceId ?? ""}} disabled={busy || reviewHasUnsaved || playing} onBusy={setSourcePublishing} onWritten={()=>setBatchReviewRevision(value=>value+1)}/>}
-      {showManagement && currentUser && <SupervisionDashboard writebackOwner={{username:currentUser.username,serviceId:authStatus.userCenter.serviceId ?? ""}} currentUser={currentUser} onLogout={logout} onManagerHome={() => {setManagerSection("home");setManagerAdminHome(true);setManagementMode(false);}} updateBusy={busy} updateControls={updateControls} onOpenShortcuts={() => setShortcutsOpen(true)}
+      <OutboundNewArrival rows={outboundNotices.announcement} onOpen={id=>openNewOutbound(id,showManagement)} onClose={outboundNotices.dismiss}/>
+      {showManagement && currentUser && <SupervisionDashboard newOutboundBatches={outboundNotices.rows} outboundFocus={outboundFocus} onOutboundClaimed={outboundNotices.claimed} writebackOwner={{username:currentUser.username,serviceId:authStatus.userCenter.serviceId ?? ""}} currentUser={currentUser} onLogout={logout} onManagerHome={() => {setManagerSection("home");setManagerAdminHome(true);setManagementMode(false);}} updateBusy={busy} updateControls={updateControls} onOpenShortcuts={() => setShortcutsOpen(true)}
         onEditProfile={currentUser.role === "operator" ? () => setProfileEditorOpen(true) : undefined}
         onOpenReleaseHistory={() => setReleaseHistoryOpen(true)}
         onTestMode={currentUser.role === "operator" ? () => {setManagerSection("data");setManagementMode(false);} : undefined} syncNotice={syncNotice} beginCloudOperation={beginCloudOperation} onOpenOutboundReview={openOutboundReview} onOpenCloudReview={async root => {
@@ -2320,8 +2338,8 @@ function App() {
         </div>}
         <div className={`topbar-actions${managerSection === "data" ? " data-workspace-toolbar" : ""}`}>
           {managerSection === "data" ? <div className="data-workspace-actions">
-              {isManagedWorkspace && currentUser?.role === "operator" && <button className="button button-primary personal-task-trigger" type="button" onClick={() => setPersonalTaskOpen(open => !open)} aria-expanded={personalTaskOpen}>
-                <ListChecks size={16} />{t("任务中心")}
+              {isManagedWorkspace && currentUser?.role === "operator" && <button className="button button-primary personal-task-trigger" type="button" onClick={() => personalTaskOpen?closePersonalTask():setPersonalTaskOpen(true)} aria-expanded={personalTaskOpen}>
+                <ListChecks size={16} />{t("任务中心")}<OutboundNewBadge count={newOutboundIds.length}/>
               </button>}
               {currentUser?.role !== "admin" && <button className="button button-secondary" type="button" onClick={() => void chooseSource()} disabled={busy}>
                 <FolderOpen size={16} />{isManagedWorkspace && currentUser?.role === "operator" ? t("选择数据目录") : t("选择 SD 卡")}
@@ -2385,11 +2403,14 @@ function App() {
       </nav>}
       <div id={showManagement ? undefined : "app-update-notices"} />
 
-      {isManagedWorkspace && currentUser && (currentUser.role === "operator"||outboundBatch) && personalTaskOpen ? (
-        <div className="personal-task-overlay" role="presentation" onClick={() => setPersonalTaskOpen(false)}>
+      {isManagedWorkspace && currentUser && (currentUser.role === "operator"||outboundBatch||outboundFocus) && personalTaskOpen ? (
+        <div className="personal-task-overlay" role="presentation" onClick={closePersonalTask}>
         <TaskCenter
           currentUser={currentUser}
-          initialView={outboundBatch?"outbound":"local"}
+          initialView={outboundBatch||outboundFocus||newOutboundIds.length?"outbound":"local"}
+          newOutboundBatches={outboundNotices.rows}
+          outboundFocus={outboundFocus}
+          onOutboundClaimed={outboundNotices.claimed}
           onOpenOutboundReview={openOutboundReview}
           onOpen={async (root, episodeRoot, batchRoot, catalogHint) => {
             if (reviewUnsaved.current || busy) throw new Error("当前操作尚未完成，请稍后打开任务");
@@ -2401,7 +2422,7 @@ function App() {
             if (reviewUnsaved.current || busy) throw new Error("当前操作尚未完成，请稍后打开任务");
             await openSource(root, true, [], true); setPersonalTaskOpen(false);
           }}
-          onClose={() => setPersonalTaskOpen(false)}
+          onClose={closePersonalTask}
         />
         </div>
       ) : null}

@@ -8,8 +8,9 @@ import { emptyTaskFilters, matchesTaskBatch } from "../lib/task-center-filter";
 import "./task-center.css";
 import type { CloudOperationHandle } from "../lib/cloud-qc";
 import { CloudQcTasks } from "./CloudQcTasks";
+import { OutboundNewBadge, type OutboundBatchFocus } from "./OutboundBatchNotices";
 import { OutboundReviewTasks } from "./OutboundReviewTasks";
-import type { OutboundBatch } from "../lib/outbound-review";
+import type { OutboundBatch, OutboundBatchNotice } from "../lib/outbound-review";
 
 interface Props {
   currentUser: UserIdentity;
@@ -22,10 +23,13 @@ interface Props {
   onOpenOutboundReview?: (batch: OutboundBatch, isCurrent?: () => boolean) => Promise<void>;
   initialView?: "local" | "cloud" | "outbound";
   workspaceBusy?: boolean;
+  newOutboundBatches?: OutboundBatchNotice[];
+  outboundFocus?: OutboundBatchFocus;
+  onOutboundClaimed?: (id: string) => void;
   beginCloudOperation?: () => CloudOperationHandle | null;
 }
 
-export function TaskCenter({ currentUser, sourceRoot, onSourceChange, onOpen, onClose, cloudCurrentUser, onOpenCloudReview, onOpenOutboundReview, initialView="local", workspaceBusy, beginCloudOperation }: Props) {
+export function TaskCenter({ currentUser, sourceRoot, onSourceChange, onOpen, onClose, cloudCurrentUser, onOpenCloudReview, onOpenOutboundReview, initialView="local", workspaceBusy, beginCloudOperation, newOutboundBatches, outboundFocus, onOutboundClaimed }: Props) {
   useLanguage();
   const [root, setRoot] = useState(sourceRoot ?? "");
   const [catalog, setCatalog] = useState<TaskCatalog | null>(null);
@@ -70,6 +74,7 @@ export function TaskCenter({ currentUser, sourceRoot, onSourceChange, onOpen, on
   const admin = currentUser.role === "admin";
   const [taskView, setTaskView] = useState<"local" | "cloud" | "outbound">(initialView);
   const cloudOpen = taskView === "cloud";
+  useEffect(()=>{if(outboundFocus)setTaskView("outbound");},[outboundFocus]);
   useEffect(() => {
     if (pendingOnlyBatch === null || !catalog) return;
     const batch = findTaskNode(catalog.tree, pendingOnlyBatch);
@@ -408,8 +413,8 @@ export function TaskCenter({ currentUser, sourceRoot, onSourceChange, onOpen, on
   }
   return <section ref={panelRef} className={`task-center${taskView !== "local" ? " task-center-cloud" : ""}`} role={onClose ? "dialog" : undefined} aria-modal={onClose ? true : undefined} aria-label={t("任务中心")} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape" && !pending) onClose?.(); }}>
     <header><h2>{t("任务中心")}</h2><div>{taskView === "local" && <>{admin && <button className="button button-secondary" disabled={requesting || server?.running} onClick={() => void rebuild()}><Database size={16} />{t("立即统计")}</button>}<button type="button" className="button button-secondary task-refresh-button" aria-label={t("刷新任务进度")} title={t("刷新服务器统计及领取状态；展开或本人领取的批次会在服务器重新核对 QC，不扫描媒体")} disabled={!root || loading || manualRefreshing || Boolean(pending)} onClick={() => void refreshProgress()}><RefreshCw size={17} className={loading || manualRefreshing ? "spin" : ""} /><span>{loading || manualRefreshing ? t("刷新中") : t("刷新进度")}</span></button></>}{onClose && <button className="icon-button" aria-label={t("关闭任务中心")} title={t("关闭任务中心")} onClick={onClose}><X size={18} /></button>}</div></header>
-    <div className="task-center-tabs" role="group" aria-label={t("任务来源")}><button type="button" className="button button-secondary" aria-pressed={taskView === "local"} onClick={() => setTaskView("local")}>{t("本地任务")}</button><button type="button" className="button button-secondary" aria-pressed={cloudOpen} onClick={() => setTaskView("cloud")}>{t("云端 QC")}</button><button type="button" className="button button-secondary" aria-pressed={taskView === "outbound"} onClick={() => setTaskView("outbound")}>{t("外发审核")}</button></div>
-    {cloudOpen ? <CloudQcTasks workspaceBusy={workspaceBusy} beginOperation={beginCloudOperation} currentUser={cloudCurrentUser ?? currentUser} onOpen={onOpenCloudReview ?? (onOpen ? root => onOpen(root) : undefined)} /> : taskView === "outbound" ? <OutboundReviewTasks workspaceBusy={workspaceBusy} currentUser={cloudCurrentUser ?? currentUser} onOpenReview={onOpenOutboundReview} /> : <>
+    <div className="task-center-tabs" role="group" aria-label={t("任务来源")}><button type="button" className="button button-secondary" aria-pressed={taskView === "local"} onClick={() => setTaskView("local")}>{t("本地任务")}</button><button type="button" className="button button-secondary" aria-pressed={cloudOpen} onClick={() => setTaskView("cloud")}>{t("云端 QC")}</button><button type="button" className="button button-secondary" aria-pressed={taskView === "outbound"} onClick={() => setTaskView("outbound")}>{t("外发审核")}<OutboundNewBadge count={newOutboundBatches?.length??0}/></button></div>
+    {cloudOpen ? <CloudQcTasks workspaceBusy={workspaceBusy} beginOperation={beginCloudOperation} currentUser={cloudCurrentUser ?? currentUser} onOpen={onOpenCloudReview ?? (onOpen ? root => onOpen(root) : undefined)} /> : taskView === "outbound" ? <OutboundReviewTasks focusRequest={outboundFocus} newBatchNotices={newOutboundBatches} onBatchClaimed={onOutboundClaimed} workspaceBusy={workspaceBusy} currentUser={cloudCurrentUser ?? currentUser} onOpenReview={onOpenOutboundReview} /> : <>
     <div className="task-root-setting"><span title={root}>{t("默认根目录：")}{root || t("未找到已挂载的数据目录")}</span><button type="button" className="button button-secondary" disabled={Boolean(pending)} onClick={() => void chooseRoot()}><FolderOpen size={16} />{t("更改目录")}</button></div>
     {tr((error || refreshError || claimError || claimActionError || openError) && <p role="alert" className="task-center-error">{tr(error) || tr(refreshError) || tr(claimError) || tr(claimActionError) || tr(openError)}</p>)}
     <div className="task-scan-status" role="status">

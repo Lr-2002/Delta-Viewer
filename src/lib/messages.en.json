@@ -4603,5 +4603,22 @@
   "恢复脚本未随当前安装包提供。": "The recovery script is missing from this installer.",
   "视频恢复输出目录：": "Video recovery output folder: ",
   "视频恢复报告：": "Video recovery report: ",
-  "处理 {0} 个视频：{1}": "Processed {0} videos: {1}"
+  "处理 {0} 个视频：{1}": "Processed {0} videos: {1}",
+  "新 {0} 批": "{0} new",
+  "新批次": "New batch",
+  "{0}新增 {1} 批，{2} 条可领取": "{0}: {1} new batches, {2} recordings available",
+  "外发审核新增 {0} 批，{1} 条可领取": "Outbound review: {0} new batches, {1} recordings available",
+  "查看新批次": "View new batch",
+  "关闭新批次提醒": "Dismiss new batch notice",
+  "将新批次标为已读": "Mark new batches as read",
+  "外发审核新增批次角标与轻提醒，点提醒即可定位批次，播放和审核期间不打断操作。": "New outbound batch badges and notices link to the batch without interrupting playback or review.",
+  "新批次待领取": "New batches to claim",
+  "点击定位，领取后从提醒中移除。": "Find a batch in the directory. It stays here until claimed.",
+  "{0} 条待领取": "{0} recordings to claim",
+  "定位批次": "Find batch",
+  "新批次提醒列出公司、上传日期和批次名，支持直接定位，领取后才从提醒移除。": "New batch notices list the company, upload date and batch name, and stay visible until claimed.",
+  "查看批次": "View batch",
+  "当前连接仅支持查看，不能领取或提交审核。": "This connection is read-only; claiming and submitting reviews are unavailable.",
+  "整理外发审核的新批次提醒，突出批次名称和定位入口；只读连接直接展示查看入口。": "New batch notices make the batch name and navigation clearer. Read-only connections offer viewing controls.",
+  "{0} 条": "{0} recordings"
 }
