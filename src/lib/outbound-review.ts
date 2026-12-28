@@ -77,6 +77,15 @@ export const fetchOutboundMetadata = (url:string) => outboundCall<{duration:numb
 export const fetchOutboundFrameStep = (url:string) => outboundCall<{frameStep:number|null}>({action:"media-frame-step",url});
 
 const outboundCall = <T,>(input: Record<string, unknown>) => invoke<T>("outbound_review_call", { input });
+export type OutboundBatchNotice = {id:string;source:string;company:string;total:number;available:boolean;name?:string;uploadDate?:string|null};
+export async function fetchOutboundBatchNotices(): Promise<OutboundBatchNotice[]> {
+  const response=await outboundCall<{version:number;batches:OutboundBatchNotice[]}>({action:"list",newBatches:true});
+  if(response.version!==1||!Array.isArray(response.batches)||response.batches.some(row=>
+    !row||typeof row.id!=="string"||typeof row.source!=="string"||typeof row.company!=="string"||
+    (row.name!==undefined&&typeof row.name!=="string")||(row.uploadDate!=null&&typeof row.uploadDate!=="string")||
+    typeof row.available!=="boolean"||!Number.isSafeInteger(row.total)||row.total<0))throw Error("OUTBOUND_RESPONSE_INVALID");
+  return response.batches;
+}
 export type OutboundCacheVideo = {url:string;size:number;sha256:string};
 export type OutboundCacheStatus = {bytes:number;limited:boolean;cleanupFailed:boolean};
 export const cacheOutboundVideos = (videos:OutboundCacheVideo[]) => outboundCall({action:"media-cache",videos});
@@ -92,7 +101,7 @@ export type OutboundTrimStatus = {status:"working"|"saved"|"interrupted"|"unknow
 export const saveOutboundTrim = (input:OutboundTrimRequest) => outboundCall<OutboundTrimStatus>({action:"trim",...input});
 export const resumeOutboundTrim = (input:OutboundTrimTarget) => outboundCall<OutboundTrimStatus>({action:"trim-resume",...input});
 export const outboundTrimStatus = (input:OutboundTrimTarget) => outboundCall<OutboundTrimStatus>({action:"trim-status",...input});
-type BatchList = { batches: OutboundBatch[]; reasonOptions: string[]; anomalousReasonOptions?:string[]; progress?:OutboundProgress; companies?:OutboundCompany[]; companyProgress?:Record<string,OutboundProgress>; uploadDateProgress?:OutboundUploadDateProgress[] };
+type BatchList = { batches: OutboundBatch[]; viewOnly?: boolean; reasonOptions: string[]; anomalousReasonOptions?:string[]; progress?:OutboundProgress; companies?:OutboundCompany[]; companyProgress?:Record<string,OutboundProgress>; uploadDateProgress?:OutboundUploadDateProgress[] };
 export type OutboundProtocol = {legacyList?:boolean;legacyMutation?:boolean};
 export async function listOutboundBatches(datasetId?: string, protocol?:OutboundProtocol): Promise<BatchList> {
   const legacy=async()=>{const result=await outboundCall<BatchList>({action:"list"});return datasetId?{...result,batches:result.batches.filter(batch=>batch.id===datasetId)}:result;};
@@ -139,6 +148,7 @@ export async function fetchOutboundVideo(batch: OutboundBatch, recording: Outbou
 }
 
 export function outboundError(reason: unknown, action?: "claim" | "release" | "open" | "verify" | "decide") {
+  if (String(reason).includes("PREVIEW_READ_ONLY")) return "当前连接仅支持查看，不能领取或提交审核。";
   const raw = String(reason);
   if(raw.includes("OUTBOUND_COMPANY_NOT_CONFIGURED"))return "外发审核尚未配置供应商，请联系管理员。";
   if(raw.includes("OUTBOUND_MEDIA_DURATION_INVALID"))return "源视频时长信息无效，不能建立连续时间轴，请联系管理员核对源文件。";

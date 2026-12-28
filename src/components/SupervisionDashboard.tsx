@@ -48,6 +48,7 @@ import type { UserIdentity, ClientVersions } from "../types";
 import "./review-supervision.css";
 import { SourceWritebackAdmin } from "./SourceWritebackAdmin";
 import { DataWorkspaceMore } from "./DataWorkspaceMore";
+import { OutboundNewBadge, type OutboundBatchFocus } from "./OutboundBatchNotices";
 import { TaskCenter } from "./TaskCenter";
 import { currentClientVersion } from "../lib/client-versions";
 
@@ -105,9 +106,12 @@ export function SupervisionDashboard({
   syncNotice,
   onOpenCloudReview,
   onOpenOutboundReview,
-  beginCloudOperation,
+  beginCloudOperation, newOutboundBatches, outboundFocus, onOutboundClaimed,
 }: {
   currentUser: UserIdentity;
+  newOutboundBatches?: import("../lib/outbound-review").OutboundBatchNotice[];
+  outboundFocus?: OutboundBatchFocus;
+  onOutboundClaimed?: (id: string) => void;
   writebackOwner?: import("../lib/source-writeback").WritebackOwner;
   onLogout: () => Promise<void>;
   updateControls?: (busy: boolean) => ReactNode;
@@ -124,6 +128,7 @@ export function SupervisionDashboard({
 }) {
   useLanguage();
   const [view, setView] = useState<View>(currentUser.canManage ? "accounts" : "overview");
+  useEffect(()=>{if(outboundFocus)setView("tasks");},[outboundFocus]);
   const needsVersions = view === "accounts" || view === "writeback";
   const isAuditView = view === "overview" || view === "events" || view === "sessions";
   const [refreshId, setRefreshId] = useState(0);
@@ -500,11 +505,11 @@ export function SupervisionDashboard({
             aria-current={view === id ? "page" : undefined}
             disabled={correctionsBusy || Boolean(actionBusy)} onClick={() => setView(id)}
           >
-            {tr(label)}
+            {tr(label)}{id==="tasks"&&<OutboundNewBadge count={newOutboundBatches?.length??0}/>}
           </button>
         ))}
       </nav>
-      {view === "tasks" && <TaskCenter workspaceBusy={updateBusy} beginCloudOperation={beginCloudOperation} currentUser={{...currentUser, role:"admin"}} cloudCurrentUser={currentUser} onOpenCloudReview={onOpenCloudReview} onOpenOutboundReview={onOpenOutboundReview} />}
+      {view === "tasks" && <TaskCenter initialView={newOutboundBatches?.length?"outbound":"local"} newOutboundBatches={newOutboundBatches} outboundFocus={outboundFocus} onOutboundClaimed={onOutboundClaimed} workspaceBusy={updateBusy} beginCloudOperation={beginCloudOperation} currentUser={{...currentUser, role:"admin"}} cloudCurrentUser={currentUser} onOpenCloudReview={onOpenCloudReview} onOpenOutboundReview={onOpenOutboundReview} />}
       <div className="review-supervision-filters" hidden={!isAuditView}>
         <label>
           {t("审核账号")}<select
