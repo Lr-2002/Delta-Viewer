@@ -4619,5 +4619,6 @@
   "新批次提醒列出公司、上传日期和批次名，支持直接定位，领取后才从提醒移除。": "New batch notices list the company, upload date and batch name, and stay visible until claimed.",
   "查看批次": "View batch",
   "当前连接仅支持查看，不能领取或提交审核。": "This connection is read-only; claiming and submitting reviews are unavailable.",
-  "整理外发审核的新批次提醒，突出批次名称和定位入口；只读连接直接展示查看入口。": "New batch notices make the batch name and navigation clearer. Read-only connections offer viewing controls."
+  "整理外发审核的新批次提醒，突出批次名称和定位入口；只读连接直接展示查看入口。": "New batch notices make the batch name and navigation clearer. Read-only connections offer viewing controls.",
+  "{0} 条": "{0} recordings"
 }
